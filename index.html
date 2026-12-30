@@ -2,8 +2,14 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#12100e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Хроники Взора</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%2312100e'/%3E%3Ccircle cx='256' cy='256' r='175' fill='none' stroke='%23d4af37' stroke-width='20'/%3E%3Cpath d='M96 256 Q256 116 416 256 Q256 396 96 256 Z' fill='none' stroke='%23d4af37' stroke-width='18'/%3E%3Ccircle cx='256' cy='256' r='48' fill='%23d4af37'/%3E%3C/svg%3E">
+<link id="pwaManifest" rel="manifest" href="">
 <style>
   :root {
     --bg: #12100e; --panel: #1d1916; --panel-light: #2a241f;
@@ -12,7 +18,7 @@
     --border: #38302a;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  body { background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  body { background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
   header { background: var(--panel); border-bottom: 1px solid var(--border); padding: 8px 12px; display: flex; justify-content: space-between; align-items: center; }
   .world-time { font-size: 13px; font-weight: 600; color: var(--gold); }
   .world-sub { font-size: 11px; color: var(--text-muted); }
@@ -45,6 +51,7 @@
   .mode-btn.active { border-color: var(--accent-blue); color: #fff; background: rgba(74,144,226,0.2); }
   .input-row { display: flex; gap: 6px; }
   input[type="text"], input[type="password"], select { flex: 1; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 9px 10px; border-radius: 8px; font-size: 14px; outline: none; width: 100%; }
+  .key-field { -webkit-text-security: disc; text-security: disc; }
   .send-btn { background: var(--gold); color: #12100e; font-weight: 700; border: none; padding: 0 14px; border-radius: 8px; cursor: pointer; font-size: 13px; }
   .send-btn:disabled { opacity: 0.4; }
   .turn-bar { background: #0d0b0a; border-top: 1px solid var(--border); padding: 8px 12px; display: flex; gap: 8px; }
@@ -97,7 +104,7 @@
         <button class="mode-btn" data-mode="observe" onclick="setMode('observe', this)">⏳ Наблюдать</button>
       </div>
       <div class="input-row">
-        <input type="text" id="playerInput" placeholder="Скажи что-нибудь в разум героя...">
+        <input type="text" id="playerInput" autocomplete="off" placeholder="Скажи что-нибудь в разум героя...">
         <button class="send-btn" id="sendBtn" onclick="handlePlayerAction()">Послать</button>
       </div>
     </div>
@@ -166,26 +173,61 @@
     </div>
     <div>
       <label>1. Ключ Google AI Studio (Основной):</label>
-      <input type="password" id="apiKeyInput" placeholder="AQ... или AIza...">
+      <input type="text" id="apiKeyInput" class="key-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="AQ... или AIza...">
     </div>
     <div>
       <label>Модель Google:</label>
-      <input type="text" id="modelInput" value="gemini-3.8-flash">
+      <input type="text" id="modelInput" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="gemini-3.8-flash">
     </div>
     <div>
       <label>2. Ключ Groq (Резерв #1 — быстрый):</label>
-      <input type="password" id="groqKeyInput" placeholder="gsk_...">
+      <input type="text" id="groqKeyInput" class="key-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="gsk_...">
     </div>
     <div>
       <label>3. Ключ OpenRouter (Резерв #2 — ролевые модели):</label>
-      <input type="password" id="openrouterKeyInput" placeholder="sk-or-v1-...">
+      <input type="text" id="openrouterKeyInput" class="key-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="sk-or-v1-...">
     </div>
-    <div class="modal-actions">
+    <div class="modal-actions" style="justify-content: space-between;">
+      <button class="icon-btn" style="color:#e74c3c; border-color:#5a2520;" onclick="resetWorld()">Сброс мира</button>
       <button class="send-btn" style="padding:8px 14px;" onclick="saveSettings(); closeModal('settingsModal');">Готово</button>
     </div>
   </div>
 </div>
 <script>
+(function setupPWA() {
+  try {
+    const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#12100e"/><circle cx="256" cy="256" r="175" fill="none" stroke="#d4af37" stroke-width="20"/><path d="M96 256 Q256 116 416 256 Q256 396 96 256 Z" fill="none" stroke="#d4af37" stroke-width="18"/><circle cx="256" cy="256" r="48" fill="#d4af37"/></svg>`;
+    const iconUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(iconSvg);
+    const manifest = {
+      name: "Хроники Взора",
+      short_name: "Хроники Взора",
+      description: "Текстовый симулятор бога",
+      start_url: window.location.href.split("?")[0],
+      scope: "./",
+      display: "standalone",
+      orientation: "portrait",
+      background_color: "#12100e",
+      theme_color: "#12100e",
+      icons: [
+        { src: iconUrl, sizes: "192x192", type: "image/svg+xml", purpose: "any maskable" },
+        { src: iconUrl, sizes: "512x512", type: "image/svg+xml", purpose: "any maskable" }
+      ]
+    };
+    const blob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
+    document.getElementById("pwaManifest").setAttribute("href", URL.createObjectURL(blob));
+
+    if ("serviceWorker" in navigator) {
+      const swCode = `
+        self.addEventListener('install', e => self.skipWaiting());
+        self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+        self.addEventListener('fetch', e => e.respondWith(fetch(e.request).catch(() => caches.match(e.request))));
+      `;
+      const swBlob = new Blob([swCode], { type: "application/javascript" });
+      navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+    }
+  } catch (e) {}
+})();
+
 const state = {
   year: 1, day: 1, hourOfDay: 6, eraName: "Эпоха Рассвета",
   willMode: "reforge", apiKey: "", groqKey: "", openrouterKey: "", model: "gemini-3.8-flash",
@@ -404,7 +446,6 @@ async function generateOnlineTurn(hero, playerText, mode) {
   let success = false;
   let errorsLog = [];
 
-  // 1. Попытка через Google AI Studio
   if (state.apiKey) {
     for (const modelName of modelsQueue) {
       try {
@@ -431,7 +472,6 @@ async function generateOnlineTurn(hero, playerText, mode) {
     }
   }
 
-  // 2. Попытка через Groq
   if (!success && state.groqKey) {
     const groqModels = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
     for (const gModel of groqModels) {
@@ -457,7 +497,6 @@ async function generateOnlineTurn(hero, playerText, mode) {
     }
   }
 
-  // 3. Попытка через OpenRouter
   if (!success && state.openrouterKey) {
     const orModels = ["deepseek/deepseek-chat-v3-0324:free", "meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen-2.5-72b-instruct:free"];
     for (const orModel of orModels) {
