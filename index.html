@@ -455,7 +455,7 @@ function endSixHourTurn() {
     if (h.minutesSpentInTurn < 360) h.logs.push({ type: "system", text: `[Фон]: ${h.name} провел остаток времени в дороге.` });
     h.minutesSpentInTurn = 0;
   });
-  renderAll();
+  saveGame(); renderAll();
 }
 
 function executeTimeSkip() {
@@ -468,7 +468,7 @@ function executeTimeSkip() {
   } else {
     state.heroes.forEach(h => { h.age += yrs; h.minutesSpentInTurn = 0; h.logs.push({ type: "system", text: `Перемотка завершена. Временные следы исчезли с карты.` }); });
   }
-  renderAll();
+  saveGame(); renderAll();
 }
 
 function advanceWorldHours(hrs) {
@@ -490,12 +490,45 @@ function switchTab(id, el) {
 }
 function openModal(id) { document.getElementById(id).classList.add("open"); }
 function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+
 function saveSettings() {
   state.willMode = document.getElementById("willModeSelect").value;
   state.apiKey = document.getElementById("apiKeyInput").value.trim();
   state.model = document.getElementById("modelInput").value.trim() || "gemini-3.5-flash-lite";
-  renderAll();
+  saveGame(); renderAll();
 }
+
+function saveGame() {
+  try { localStorage.setItem("godsim_save_v1", JSON.stringify(state)); } catch (e) {}
+}
+
+function loadGame() {
+  try {
+    const saved = localStorage.getItem("godsim_save_v1");
+    if (saved) {
+      Object.assign(state, JSON.parse(saved));
+      document.getElementById("willModeSelect").value = state.willMode || "reforge";
+      document.getElementById("apiKeyInput").value = state.apiKey || "";
+      document.getElementById("modelInput").value = state.model || "gemini-3.5-flash-lite";
+    }
+  } catch (e) {}
+}
+
+function resetWorld() {
+  if (confirm("Удалить текущий мир и начать заново? (API-ключ сохранится)")) {
+    const savedKey = state.apiKey;
+    const savedModel = state.model;
+    localStorage.removeItem("godsim_save_v1");
+    localStorage.setItem("godsim_save_v1", JSON.stringify({ apiKey: savedKey, model: savedModel }));
+    location.reload();
+  }
+}
+
+document.getElementById("playerInput").addEventListener("keypress", function(e) {
+  if (e.key === "Enter") handlePlayerAction();
+});
+
+loadGame();
 renderAll();
 </script>
 </body>
