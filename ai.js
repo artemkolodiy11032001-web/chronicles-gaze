@@ -127,6 +127,7 @@
       if (nextFb) prov.fallbackModel = nextFb;
     }
     if (typeof window.saveGame === "function") window.saveGame();
+    return prov.primaryModel !== brokenModel ? prov.primaryModel : prov.fallbackModel;
   };
 
   window.fetchModelsForProvider = async function(st, providerId) {
