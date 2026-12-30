@@ -8,14 +8,12 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Хроники Взора</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%2312100e'/%3E%3Ccircle cx='256' cy='256' r='175' fill='none' stroke='%23d4af37' stroke-width='20'/%3E%3Cpath d='M96 256 Q256 116 416 256 Q256 396 96 256 Z' fill='none' stroke='%23d4af37' stroke-width='18'/%3E%3Ccircle cx='256' cy='256' r='48' fill='%23d4af37'/%3E%3C/svg%3E">
-<link id="pwaManifest" rel="manifest" href="">
 <style>
   :root {
     --bg: #12100e; --panel: #1d1916; --panel-light: #2a241f;
     --gold: #d4af37; --gold-dim: #8a7020; --text: #e8e0d5;
     --text-muted: #9c9286; --accent-blue: #4a90e2; --accent-green: #27ae60;
-    --border: #38302a;
+    --accent-red: #c0392b; --border: #38302a;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   body { background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
@@ -23,6 +21,8 @@
   .world-time { font-size: 13px; font-weight: 600; color: var(--gold); }
   .world-sub { font-size: 11px; color: var(--text-muted); }
   .icon-btn { background: var(--panel-light); border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: 8px; font-size: 12px; cursor: pointer; }
+  .icon-btn:disabled { opacity: 0.4; cursor: default; }
+  .danger-btn { background: rgba(192, 57, 43, 0.15); border: 1px solid var(--accent-red); color: #f5b7b1; padding: 6px 10px; border-radius: 8px; font-size: 12px; cursor: pointer; }
   .threads-bar { display: flex; gap: 8px; padding: 8px 12px; background: #171411; border-bottom: 1px solid var(--border); overflow-x: auto; flex-shrink: 0; }
   .thread-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; min-width: 125px; cursor: pointer; }
   .thread-card.selected { border-color: var(--gold); background: var(--panel-light); }
@@ -50,13 +50,15 @@
   .mode-btn { flex: 1; padding: 5px; font-size: 11px; background: var(--bg); border: 1px solid var(--border); color: var(--text-muted); border-radius: 6px; cursor: pointer; }
   .mode-btn.active { border-color: var(--accent-blue); color: #fff; background: rgba(74,144,226,0.2); }
   .input-row { display: flex; gap: 6px; }
-  input[type="text"], input[type="password"], select { flex: 1; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 9px 10px; border-radius: 8px; font-size: 14px; outline: none; width: 100%; }
-  .key-field { -webkit-text-security: disc; text-security: disc; }
+  input[type="text"], select { flex: 1; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 9px 10px; border-radius: 8px; font-size: 14px; outline: none; width: 100%; }
+  .secret-field { -webkit-text-security: disc; font-family: text-security-disc, sans-serif; }
   .send-btn { background: var(--gold); color: #12100e; font-weight: 700; border: none; padding: 0 14px; border-radius: 8px; cursor: pointer; font-size: 13px; }
   .send-btn:disabled { opacity: 0.4; }
-  .turn-bar { background: #0d0b0a; border-top: 1px solid var(--border); padding: 8px 12px; display: flex; gap: 8px; }
-  .turn-btn { flex: 2; background: var(--accent-green); color: #fff; border: none; padding: 10px; border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer; }
-  .skip-btn { flex: 1; background: var(--panel-light); color: var(--gold); border: 1px solid var(--gold-dim); padding: 10px; border-radius: 8px; font-weight: 600; font-size: 12px; cursor: pointer; }
+  .turn-bar { background: #0d0b0a; border-top: 1px solid var(--border); padding: 8px 10px; display: flex; gap: 6px; }
+  .turn-btn { flex: 2; background: var(--accent-green); color: #fff; border: none; padding: 10px 8px; border-radius: 8px; font-weight: 700; font-size: 12px; cursor: pointer; }
+  .skip-btn { flex: 1.2; background: var(--panel-light); color: var(--gold); border: 1px solid var(--gold-dim); padding: 10px 6px; border-radius: 8px; font-weight: 600; font-size: 12px; cursor: pointer; }
+  .undo-btn { flex: 1; background: var(--panel-light); color: var(--text); border: 1px solid var(--border); padding: 10px 6px; border-radius: 8px; font-weight: 600; font-size: 12px; cursor: pointer; }
+  .undo-btn:disabled { opacity: 0.35; cursor: default; }
   .map-container { flex: 1; position: relative; background: #1c1813; overflow: hidden; }
   svg { width: 100%; height: 100%; }
   .map-legend { position: absolute; bottom: 10px; left: 10px; right: 10px; background: rgba(18,16,14,0.9); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 11px; color: var(--text-muted); }
@@ -69,12 +71,20 @@
   .bar-bg { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; margin-top: 6px; }
   .bar-fill { height: 100%; background: var(--accent-blue); transition: 0.3s; }
   .tag { display: inline-block; background: var(--panel-light); border: 1px solid var(--border); padding: 3px 8px; border-radius: 6px; font-size: 11px; margin: 3px 3px 0 0; }
-  .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 100; align-items: center; justify-content: center; padding: 16px; }
+  .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 100; align-items: center; justify-content: center; padding: 14px; }
   .modal.open { display: flex; }
-  .modal-content { background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 12px; padding: 16px; width: 100%; max-width: 400px; max-height: 90dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+  .modal-content { background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 12px; padding: 16px; width: 100%; max-width: 420px; max-height: 88dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
   .modal h3 { color: var(--gold); font-size: 16px; }
+  .modal h4 { color: var(--gold); font-size: 13px; border-top: 1px solid var(--border); padding-top: 10px; }
   .modal label { font-size: 12px; color: var(--text-muted); display: block; margin-bottom: 4px; }
-  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+  .modal-actions { display: flex; gap: 8px; justify-content: space-between; align-items: center; margin-top: 6px; }
+  .slot-row { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .slot-info { font-size: 11px; color: var(--text-muted); }
+  .slot-info strong { color: var(--text); font-size: 12px; display: block; }
+  .slot-btns { display: flex; gap: 6px; }
+  .slot-btns button { flex: 1; padding: 5px 8px; font-size: 11px; }
+  .backup-row { display: flex; gap: 6px; }
+  .backup-row button { flex: 1; font-size: 11px; padding: 7px; }
 </style>
 </head>
 <body>
@@ -83,7 +93,7 @@
     <div class="world-time" id="worldTimeDisplay">Год 1, День 1 • Утро (06:00)</div>
     <div class="world-sub" id="worldEraDisplay">Эпоха Рассвета • Офлайн-песочница</div>
   </div>
-  <button class="icon-btn" onclick="openModal('settingsModal')">⚙ Настройки</button>
+  <button class="icon-btn" onclick="openSettings()">⚙ Настройки</button>
 </header>
 <div class="threads-bar" id="threadsBar"></div>
 <div class="tabs">
@@ -140,6 +150,7 @@
 <div class="turn-bar">
   <button class="turn-btn" onclick="endSixHourTurn()">Завершить ход (+6 ч.)</button>
   <button class="skip-btn" onclick="openModal('skipModal')">⏳ Перемотка</button>
+  <button class="undo-btn" id="undoBtn" onclick="undoLastTurn()" disabled>↩ Отмена</button>
 </div>
 
 <div id="skipModal" class="modal">
@@ -153,7 +164,7 @@
       <option value="262800">30 лет (Новое поколение)</option>
       <option value="876000">100 лет (Новая эпоха)</option>
     </select>
-    <div class="modal-actions">
+    <div class="modal-actions" style="justify-content:flex-end;">
       <button class="icon-btn" onclick="closeModal('skipModal')">Отмена</button>
       <button class="send-btn" style="padding:8px 14px;" onclick="executeTimeSkip()">Промотать</button>
     </div>
@@ -172,65 +183,40 @@
       </select>
     </div>
     <div>
-      <label>1. Ключ Google AI Studio (Основной):</label>
-      <input type="text" id="apiKeyInput" class="key-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="AQ... или AIza...">
+      <label>1. Ключ Google AI Studio (основной):</label>
+      <input type="text" id="apiKeyInput" class="secret-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" placeholder="AQ... или AIza...">
     </div>
     <div>
       <label>Модель Google:</label>
-      <input type="text" id="modelInput" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="gemini-3.8-flash">
+      <input type="text" id="modelInput" autocomplete="off" value="gemini-3.8-flash">
     </div>
     <div>
-      <label>2. Ключ Groq (Резерв #1 — быстрый):</label>
-      <input type="text" id="groqKeyInput" class="key-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="gsk_...">
+      <label>2. Ключ Groq (резерв #1 — быстрый):</label>
+      <input type="text" id="groqKeyInput" class="secret-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" placeholder="gsk_...">
     </div>
     <div>
-      <label>3. Ключ OpenRouter (Резерв #2 — ролевые модели):</label>
-      <input type="text" id="openrouterKeyInput" class="key-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="sk-or-v1-...">
+      <label>3. Ключ OpenRouter (резерв #2 — ролевые модели):</label>
+      <input type="text" id="orKeyInput" class="secret-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" placeholder="sk-or-v1-...">
     </div>
-    <div class="modal-actions" style="justify-content: space-between;">
-      <button class="icon-btn" style="color:#e74c3c; border-color:#5a2520;" onclick="resetWorld()">Сброс мира</button>
+
+    <h4>Хроники (Ручные слоты сохранений)</h4>
+    <div id="saveSlotsContainer" style="display:flex; flex-direction:column; gap:6px;"></div>
+    <div class="backup-row">
+      <button class="icon-btn" onclick="exportWorldFile()">📥 Скачать мир (.json)</button>
+      <button class="icon-btn" onclick="document.getElementById('importFileInput').click()">📤 Загрузить (.json)</button>
+      <input type="file" id="importFileInput" accept=".json" style="display:none;" onchange="importWorldFile(event)">
+    </div>
+
+    <div class="modal-actions">
+      <button class="danger-btn" onclick="resetWorld()">Сброс мира</button>
       <button class="send-btn" style="padding:8px 14px;" onclick="saveSettings(); closeModal('settingsModal');">Готово</button>
     </div>
   </div>
 </div>
+
 <script>
-(function setupPWA() {
-  try {
-    const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#12100e"/><circle cx="256" cy="256" r="175" fill="none" stroke="#d4af37" stroke-width="20"/><path d="M96 256 Q256 116 416 256 Q256 396 96 256 Z" fill="none" stroke="#d4af37" stroke-width="18"/><circle cx="256" cy="256" r="48" fill="#d4af37"/></svg>`;
-    const iconUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(iconSvg);
-    const manifest = {
-      name: "Хроники Взора",
-      short_name: "Хроники Взора",
-      description: "Текстовый симулятор бога",
-      start_url: window.location.href.split("?")[0],
-      scope: "./",
-      display: "standalone",
-      orientation: "portrait",
-      background_color: "#12100e",
-      theme_color: "#12100e",
-      icons: [
-        { src: iconUrl, sizes: "192x192", type: "image/svg+xml", purpose: "any maskable" },
-        { src: iconUrl, sizes: "512x512", type: "image/svg+xml", purpose: "any maskable" }
-      ]
-    };
-    const blob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
-    document.getElementById("pwaManifest").setAttribute("href", URL.createObjectURL(blob));
-
-    if ("serviceWorker" in navigator) {
-      const swCode = `
-        self.addEventListener('install', e => self.skipWaiting());
-        self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
-        self.addEventListener('fetch', e => e.respondWith(fetch(e.request).catch(() => caches.match(e.request))));
-      `;
-      const swBlob = new Blob([swCode], { type: "application/javascript" });
-      navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
-    }
-  } catch (e) {}
-})();
-
-const state = {
+const DEFAULT_WORLD = {
   year: 1, day: 1, hourOfDay: 6, eraName: "Эпоха Рассвета",
-  willMode: "reforge", apiKey: "", groqKey: "", openrouterKey: "", model: "gemini-3.8-flash",
   activeHeroId: "h1", actionMode: "dialog",
   heroes: [{
     id: "h1", name: "Вейн", age: 24, archetype: "Осторожный следопыт",
@@ -249,17 +235,50 @@ const state = {
   routes: []
 };
 
-function hasAnyKey() {
-  return Boolean(state.apiKey || state.groqKey || state.openrouterKey);
+const state = Object.assign({
+  willMode: "reforge", apiKey: "", groqKey: "", orKey: "", model: "gemini-3.8-flash"
+}, JSON.parse(JSON.stringify(DEFAULT_WORLD)));
+
+let undoStack = [];
+const MAX_UNDO = 15;
+
+function cloneWorldSnapshot() {
+  return JSON.stringify({
+    year: state.year, day: state.day, hourOfDay: state.hourOfDay, eraName: state.eraName,
+    activeHeroId: state.activeHeroId, actionMode: state.actionMode,
+    heroes: state.heroes, locations: state.locations, routes: state.routes
+  });
 }
 
-function renderAll() { renderHeader(); renderThreads(); renderStory(); renderMap(); renderHeroSheet(); }
+function pushUndo() {
+  undoStack.push(cloneWorldSnapshot());
+  if (undoStack.length > MAX_UNDO) undoStack.shift();
+  updateUndoBtn();
+}
+
+function undoLastTurn() {
+  if (undoStack.length === 0) return;
+  const prev = JSON.parse(undoStack.pop());
+  Object.assign(state, prev);
+  saveGame();
+  renderAll();
+}
+
+function updateUndoBtn() {
+  const btn = document.getElementById("undoBtn");
+  if (!btn) return;
+  btn.disabled = undoStack.length === 0;
+  btn.textContent = undoStack.length > 0 ? `↩ Отмена (${undoStack.length})` : "↩ Отмена";
+}
+
+function renderAll() { renderHeader(); renderThreads(); renderStory(); renderMap(); renderHeroSheet(); updateUndoBtn(); }
 
 function renderHeader() {
   const periods = { 6: "Утро", 12: "День", 18: "Вечер", 0: "Ночь" };
   const hStr = String(state.hourOfDay).padStart(2, '0') + ":00";
+  const hasAi = Boolean(state.apiKey || state.groqKey || state.orKey);
   document.getElementById("worldTimeDisplay").textContent = `Год ${state.year}, День ${state.day} • ${periods[state.hourOfDay] || "День"} (${hStr})`;
-  document.getElementById("worldEraDisplay").textContent = `${state.eraName} • ${hasAnyKey() ? "Онлайн-ИИ подключен" : "Офлайн-песочница"}`;
+  document.getElementById("worldEraDisplay").textContent = `${state.eraName} • ${hasAi ? "Онлайн-ИИ подключен" : "Офлайн-песочница"}`;
 }
 
 function renderThreads() {
@@ -364,6 +383,7 @@ function setMode(mode, btn) { state.actionMode = mode; document.querySelectorAll
 function bindNewThread(npcIdx) {
   const hero = getActiveHero(), npc = hero.encounteredInScene[npcIdx];
   if (!npc) return;
+  pushUndo();
   const newId = "h" + (state.heroes.length + 1);
   state.heroes.push({
     id: newId, name: npc.name, age: 30, archetype: npc.archetype,
@@ -373,7 +393,7 @@ function bindNewThread(npcIdx) {
     plasticity: 100, isProphet: false, inventory: ["Кошель монет", "Связка ключей"], encounteredInScene: [],
     logs: [{ type: "system", text: `Нить Взора привязана к: ${npc.name}.` }, { type: "world", time: formatHeroClock(hero), text: `${npc.name} оценивающе смотрит на ${hero.name}.` }]
   });
-  hero.encounteredInScene.splice(npcIdx, 1); state.activeHeroId = newId; renderAll();
+  hero.encounteredInScene.splice(npcIdx, 1); state.activeHeroId = newId; saveGame(); renderAll();
 }
 
 async function handlePlayerAction() {
@@ -381,14 +401,19 @@ async function handlePlayerAction() {
   if (hero.minutesSpentInTurn >= 360) return;
   const inputEl = document.getElementById("playerInput"), text = inputEl.value.trim();
   if (!text && state.actionMode !== "observe") return;
+  pushUndo();
   inputEl.value = "";
   const clk = formatHeroClock(hero);
   if (state.actionMode === "dialog") hero.logs.push({ type: "god", time: clk, text: `Ты (в разум): «${text}»` });
   else if (state.actionMode === "whisper") hero.logs.push({ type: "god", time: clk, text: `[Внушение]: ${text}` });
 
   renderAll();
-  if (hasAnyKey()) await generateOnlineTurn(hero, text, state.actionMode);
-  else generateOfflineTurn(hero, text, state.actionMode);
+  if (state.apiKey || state.groqKey || state.orKey) {
+    await generateOnlineTurn(hero, text, state.actionMode);
+  } else {
+    generateOfflineTurn(hero, text, state.actionMode);
+    saveGame();
+  }
   renderAll();
 }
 
@@ -425,9 +450,19 @@ function generateOfflineTurn(hero, playerText, mode) {
   if (hero.minutesSpentInTurn >= 360) hero.logs.push({ type: "system", text: `6 часов хода истекли.` });
 }
 
+function extractJsonObject(rawText) {
+  const cleaned = rawText.replace(/```json|```/g, "").trim();
+  const first = cleaned.indexOf("{");
+  const last = cleaned.lastIndexOf("}");
+  if (first !== -1 && last !== -1 && last > first) {
+    return JSON.parse(cleaned.slice(first, last + 1));
+  }
+  return JSON.parse(cleaned);
+}
+
 async function generateOnlineTurn(hero, playerText, mode) {
   const btn = document.getElementById("sendBtn"); btn.textContent = "..."; btn.disabled = true;
-  const loc = state.locations.find(l => l.id === hero.locationId);
+  const loc = state.locations.find(l => l.id === hero.locationId) || state.locations[0];
   const recentHistory = hero.logs.slice(-6).map(l => l.text).join("\n");
 
   const sys = `Ты — движок текстового симулятора бога. Игрок НЕ находится в мире физически — он бестелесный Голос в разуме героя (или тайная сила, внушающая мысли).
@@ -441,13 +476,14 @@ async function generateOnlineTurn(hero, playerText, mode) {
 Ответь СТРОГО валидным JSON без markdown:
 {"hero_thought":"мысли героя в ответ игроку или пусто","scene_text":"описание действий героя и мира вокруг (2-3 предложения на русском)","minutes_spent":10,"dissonance_damage":0,"new_location":{"name":"","is_rumor":true,"temporary":false},"new_npc":{"name":"","archetype":""}}`;
 
-  const primaryModel = document.getElementById("modelInput").value.trim() || "gemini-3.8-flash";
-  const modelsQueue = [...new Set([primaryModel, "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.0-flash"])];
+  const userPrompt = playerText || "Наблюдение без вмешательства.";
   let success = false;
   let errorsLog = [];
 
   if (state.apiKey) {
-    for (const modelName of modelsQueue) {
+    const primaryModel = document.getElementById("modelInput").value.trim() || "gemini-3.8-flash";
+    const googleQueue = [...new Set([primaryModel, "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.0-flash"])];
+    for (const modelName of googleQueue) {
       try {
         const url = "https://generativelanguage.googleapis.com/v1beta/models/" + modelName + ":generateContent?key=" + state.apiKey;
         const res = await fetch(url, {
@@ -455,79 +491,78 @@ async function generateOnlineTurn(hero, playerText, mode) {
           headers: { "Content-Type": "application/json" },
           signal: AbortSignal.timeout(12000),
           body: JSON.stringify({
-            contents: [{ parts: [{ text: sys + "\n\nВмешательство игрока: " + (playerText || "Наблюдение без вмешательства.") }] }],
+            contents: [{ parts: [{ text: sys + "\n\nВмешательство игрока: " + userPrompt }] }],
             generationConfig: { responseMimeType: "application/json", maxOutputTokens: 1000 }
           })
         });
         const data = await res.json();
         if (data.error) throw new Error(data.error.message);
-        if (!data.candidates || !data.candidates[0]) throw new Error("Пустой ответ от модели");
-
+        if (!data.candidates || !data.candidates[0]) throw new Error("Пустой ответ");
         applyAiJson(hero, data.candidates[0].content.parts[0].text);
         success = true;
         break;
       } catch (e) {
-        errorsLog.push("[Google/" + modelName + "]: " + e.message);
+        errorsLog.push(`[Google/${modelName}]: ${e.message}`);
       }
     }
   }
 
   if (!success && state.groqKey) {
-    const groqModels = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
-    for (const gModel of groqModels) {
+    const groqQueue = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
+    for (const gModel of groqQueue) {
       try {
-        const gRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
           method: "POST",
           headers: { "Content-Type": "application/json", "Authorization": "Bearer " + state.groqKey },
           signal: AbortSignal.timeout(12000),
           body: JSON.stringify({
             model: gModel,
-            messages: [{ role: "system", content: sys }, { role: "user", content: playerText || "Наблюдение без вмешательства." }],
+            messages: [{ role: "system", content: sys }, { role: "user", content: userPrompt }],
             response_format: { type: "json_object" }
           })
         });
-        const gData = await gRes.json();
-        if (gData.error) throw new Error(gData.error.message);
-        applyAiJson(hero, gData.choices[0].message.content);
+        const data = await res.json();
+        if (data.error) throw new Error(data.error.message);
+        applyAiJson(hero, data.choices[0].message.content);
         success = true;
         break;
       } catch (e) {
-        errorsLog.push("[Groq/" + gModel + "]: " + e.message);
+        errorsLog.push(`[Groq/${gModel}]: ${e.message}`);
       }
     }
   }
 
-  if (!success && state.openrouterKey) {
-    const orModels = ["deepseek/deepseek-chat-v3-0324:free", "meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen-2.5-72b-instruct:free"];
-    for (const orModel of orModels) {
+  if (!success && state.orKey) {
+    const orQueue = ["deepseek/deepseek-chat-v3-0324:free", "meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen-2.5-72b-instruct:free"];
+    for (const orModel of orQueue) {
       try {
-        const orRes = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "Authorization": "Bearer " + state.openrouterKey,
-            "HTTP-Referer": "https://artemkolodiy11032001-web.github.io/chronicles-gaze/",
-            "X-Title": "Chronicles of the Gaze"
+            "Authorization": "Bearer " + state.orKey,
+            "HTTP-Referer": location.href,
+            "X-Title": "Chronicles of Gaze"
           },
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(14000),
           body: JSON.stringify({
             model: orModel,
-            messages: [{ role: "system", content: sys }, { role: "user", content: playerText || "Наблюдение без вмешательства." }]
+            messages: [{ role: "system", content: sys }, { role: "user", content: userPrompt }]
           })
         });
-        const orData = await orRes.json();
-        if (orData.error) throw new Error(orData.error.message);
-        applyAiJson(hero, orData.choices[0].message.content);
+        const data = await res.json();
+        if (data.error) throw new Error(data.error.message);
+        applyAiJson(hero, data.choices[0].message.content);
         success = true;
         break;
       } catch (e) {
-        errorsLog.push("[OpenRouter/" + orModel + "]: " + e.message);
+        errorsLog.push(`[OR/${orModel.split("/")[0]}]: ${e.message}`);
       }
     }
   }
 
   if (!success) {
-    hero.logs.push({ type: "system", text: "ИИ не ответил (попробуй отправить снова): " + errorsLog.join(" | ") });
+    hero.logs.push({ type: "system", text: "ИИ не ответил (можно нажать ↩ Отмена или отправить снова): " + errorsLog.join(" | ") });
     document.getElementById("playerInput").value = playerText;
   }
   btn.textContent = "Послать";
@@ -536,20 +571,12 @@ async function generateOnlineTurn(hero, playerText, mode) {
 }
 
 function applyAiJson(hero, rawText) {
-  let clean = rawText.replace(/```json|```/g, "").trim();
-  const firstBrace = clean.indexOf("{");
-  const lastBrace = clean.lastIndexOf("}");
-  if (firstBrace !== -1 && lastBrace !== -1) {
-    clean = clean.slice(firstBrace, lastBrace + 1);
-  }
-  const p = JSON.parse(clean);
-
+  const p = extractJsonObject(rawText);
   if (p.hero_thought && p.hero_thought.trim()) {
     hero.logs.push({ type: "hero-thought", text: `💭 ${hero.name}: «${p.hero_thought}»` });
   }
   hero.logs.push({ type: "world", text: p.scene_text });
   hero.minutesSpentInTurn = Math.min(360, hero.minutesSpentInTurn + (p.minutes_spent || 15));
-
   if (p.dissonance_damage > 0 && state.willMode !== "absolute" && !(state.willMode === "prophet" && hero.isProphet)) {
     hero.plasticity = Math.max(0, hero.plasticity - p.dissonance_damage);
     hero.logs.push({ type: "system", text: `Диссонанс! Устойчивость старого «Я»: ${hero.plasticity}%.` });
@@ -572,6 +599,7 @@ function discoverNewLocation(hero, name, type, isRumor, temporary) {
 }
 
 function endSixHourTurn() {
+  pushUndo();
   advanceWorldHours(6);
   state.heroes.forEach(h => {
     if (h.minutesSpentInTurn < 360) h.logs.push({ type: "system", text: `[Фон]: ${h.name} провел остаток времени в дороге.` });
@@ -581,6 +609,7 @@ function endSixHourTurn() {
 }
 
 function executeTimeSkip() {
+  pushUndo();
   const hours = parseInt(document.getElementById("skipAmount").value, 10); closeModal("skipModal");
   state.locations = state.locations.filter(l => !l.temporary);
   const yrs = Math.floor(hours / 8760); advanceWorldHours(hours);
@@ -613,11 +642,113 @@ function switchTab(id, el) {
 function openModal(id) { document.getElementById(id).classList.add("open"); }
 function closeModal(id) { document.getElementById(id).classList.remove("open"); }
 
+function openSettings() {
+  renderSaveSlots();
+  openModal("settingsModal");
+}
+
+function renderSaveSlots() {
+  const container = document.getElementById("saveSlotsContainer");
+  container.innerHTML = "";
+  for (let i = 1; i <= 3; i++) {
+    const key = "godsim_slot_" + i;
+    let infoHtml = `<strong>Слот ${i}: Пусто</strong><span>Нет сохраненной хроники</span>`;
+    let hasData = false;
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const d = JSON.parse(raw);
+        const activeH = (d.heroes || []).find(h => h.id === d.activeHeroId) || (d.heroes && d.heroes[0]);
+        const heroLabel = activeH ? activeH.name : "Герой";
+        infoHtml = `<strong>Слот ${i}: Год ${d.year || 1}, День ${d.day || 1} (${heroLabel})</strong><span>${d.eraName || "Эпоха Рассвета"} • Сохранено: ${d.savedAt || ""}</span>`;
+        hasData = true;
+      }
+    } catch (e) {}
+    const row = document.createElement("div");
+    row.className = "slot-row";
+    row.innerHTML = `
+      <div class="slot-info">${infoHtml}</div>
+      <div class="slot-btns">
+        <button class="icon-btn" onclick="saveToSlot(${i})">Сохранить</button>
+        <button class="icon-btn" onclick="loadFromSlot(${i})" ${hasData ? "" : "disabled"}>Загрузить</button>
+        ${hasData ? `<button class="danger-btn" style="flex:0.4;" onclick="clearSlot(${i})">✕</button>` : ""}
+      </div>`;
+    container.appendChild(row);
+  }
+}
+
+function saveToSlot(slotNum) {
+  try {
+    const payload = JSON.parse(cloneWorldSnapshot());
+    const now = new Date();
+    payload.savedAt = now.toLocaleDateString("ru-RU") + " " + now.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+    localStorage.setItem("godsim_slot_" + slotNum, JSON.stringify(payload));
+    renderSaveSlots();
+  } catch (e) {
+    alert("Не удалось сохранить в слот: " + e.message);
+  }
+}
+
+function loadFromSlot(slotNum) {
+  try {
+    const raw = localStorage.getItem("godsim_slot_" + slotNum);
+    if (!raw) return;
+    pushUndo();
+    const d = JSON.parse(raw);
+    delete d.savedAt;
+    Object.assign(state, d);
+    saveGame();
+    renderAll();
+    closeModal("settingsModal");
+  } catch (e) {
+    alert("Ошибка загрузки слота: " + e.message);
+  }
+}
+
+function clearSlot(slotNum) {
+  if (confirm(`Очистить Слот ${slotNum}?`)) {
+    localStorage.removeItem("godsim_slot_" + slotNum);
+    renderSaveSlots();
+  }
+}
+
+function exportWorldFile() {
+  const payload = JSON.parse(cloneWorldSnapshot());
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `chronicles-gaze-y${state.year}-d${state.day}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function importWorldFile(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const parsed = JSON.parse(e.target.result);
+      if (!parsed.heroes || !parsed.locations) throw new Error("Неверный формат файла мира");
+      pushUndo();
+      Object.assign(state, parsed);
+      saveGame();
+      renderAll();
+      renderSaveSlots();
+      closeModal("settingsModal");
+    } catch (err) {
+      alert("Не удалось загрузить файл: " + err.message);
+    }
+    event.target.value = "";
+  };
+  reader.readAsText(file);
+}
+
 function saveSettings() {
   state.willMode = document.getElementById("willModeSelect").value;
   state.apiKey = document.getElementById("apiKeyInput").value.trim();
   state.groqKey = document.getElementById("groqKeyInput").value.trim();
-  state.openrouterKey = document.getElementById("openrouterKeyInput").value.trim();
+  state.orKey = document.getElementById("orKeyInput").value.trim();
   state.model = document.getElementById("modelInput").value.trim() || "gemini-3.8-flash";
   saveGame(); renderAll();
 }
@@ -634,30 +765,47 @@ function loadGame() {
       document.getElementById("willModeSelect").value = state.willMode || "reforge";
       document.getElementById("apiKeyInput").value = state.apiKey || "";
       document.getElementById("groqKeyInput").value = state.groqKey || "";
-      document.getElementById("openrouterKeyInput").value = state.openrouterKey || "";
+      document.getElementById("orKeyInput").value = state.orKey || "";
       document.getElementById("modelInput").value = state.model || "gemini-3.8-flash";
     }
   } catch (e) {}
 }
 
 function resetWorld() {
-  if (confirm("Удалить текущий мир и начать заново? (API-ключи сохранятся)")) {
-    const savedKeys = {
-      apiKey: state.apiKey,
-      groqKey: state.groqKey,
-      openrouterKey: state.openrouterKey,
-      model: state.model
-    };
-    localStorage.removeItem("godsim_save_v1");
-    localStorage.setItem("godsim_save_v1", JSON.stringify(savedKeys));
-    location.reload();
+  if (confirm("Удалить текущий мир и начать заново? (API-ключи и слоты сохранятся)")) {
+    pushUndo();
+    Object.assign(state, JSON.parse(JSON.stringify(DEFAULT_WORLD)));
+    saveGame();
+    renderAll();
+    closeModal("settingsModal");
   }
+}
+
+function initPwa() {
+  try {
+    const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="40" fill="#12100e"/><path d="M24 96 Q96 32 168 96 Q96 160 24 96 Z" fill="none" stroke="#d4af37" stroke-width="10"/><circle cx="96" cy="96" r="24" fill="#d4af37"/></svg>`;
+    const iconUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(iconSvg);
+    const manifest = {
+      name: "Хроники Взора",
+      short_name: "Хроники Взора",
+      start_url: location.pathname || ".",
+      display: "standalone",
+      background_color: "#12100e",
+      theme_color: "#12100e",
+      icons: [{ src: iconUrl, sizes: "192x192", type: "image/svg+xml" }]
+    };
+    const link = document.createElement("link");
+    link.rel = "manifest";
+    link.href = "data:application/manifest+json;charset=utf-8," + encodeURIComponent(JSON.stringify(manifest));
+    document.head.appendChild(link);
+  } catch (e) {}
 }
 
 document.getElementById("playerInput").addEventListener("keypress", function(e) {
   if (e.key === "Enter") handlePlayerAction();
 });
 
+initPwa();
 loadGame();
 renderAll();
 </script>
