@@ -45,19 +45,49 @@
   window.ensureAiConfig = function(st) {
     if (typeof st.autoLiteraryRank === "undefined") st.autoLiteraryRank = true;
     if (!st.modelRatings) st.modelRatings = {};
-    if (!st.aiProviders || !Array.isArray(st.aiProviders) || st.aiProviders.length === 0) {
-      st.aiProviders = JSON.parse(JSON.stringify(DEFAULT_PROVIDERS));
-      const g = st.aiProviders.find(p => p.id === "google");
-      const gr = st.aiProviders.find(p => p.id === "groq");
-      const or = st.aiProviders.find(p => p.id === "openrouter");
-      if (g && st.apiKey) g.apiKey = st.apiKey;
-      if (g && st.model) {
-        g.primaryModel = st.model;
-        if (!g.models.includes(st.model)) g.models.unshift(st.model);
+
+    const existing = Array.isArray(st.aiProviders) ? st.aiProviders : [];
+    const repaired = [];
+
+    // Сохраняем пользовательский порядок валидных провайдеров
+    existing.forEach(item => {
+      if (!item || typeof item !== "object" || !item.id) return;
+      const def = DEFAULT_PROVIDERS.find(d => d.id === item.id);
+      if (!def) return;
+      repaired.push({
+        id: def.id,
+        name: def.name,
+        enabled: typeof item.enabled === "boolean" ? item.enabled : true,
+        apiKey: typeof item.apiKey === "string" ? item.apiKey : "",
+        primaryModel: item.primaryModel || def.primaryModel,
+        fallbackModel: item.fallbackModel || def.fallbackModel,
+        manualPrimary: Boolean(item.manualPrimary),
+        manualFallback: Boolean(item.manualFallback),
+        onlyFree: typeof item.onlyFree === "boolean" ? item.onlyFree : def.onlyFree,
+        models: Array.isArray(item.models) && item.models.length > 0 ? item.models : [...def.models]
+      });
+    });
+
+    // Добавляем недостающих провайдеров по умолчанию
+    DEFAULT_PROVIDERS.forEach(def => {
+      if (!repaired.some(r => r.id === def.id)) {
+        repaired.push(JSON.parse(JSON.stringify(def)));
       }
-      if (gr && st.groqKey) gr.apiKey = st.groqKey;
-      if (or && st.orKey) or.apiKey = st.orKey;
+    });
+
+    // Подхватываем ключи из самых старых полей, если в новых пусто
+    const g = repaired.find(p => p.id === "google");
+    const gr = repaired.find(p => p.id === "groq");
+    const or = repaired.find(p => p.id === "openrouter");
+    if (g && !g.apiKey && st.apiKey) g.apiKey = st.apiKey;
+    if (g && st.model && !g.models.includes(st.model)) {
+      g.primaryModel = st.model;
+      g.models.unshift(st.model);
     }
+    if (gr && !gr.apiKey && st.groqKey) gr.apiKey = st.groqKey;
+    if (or && !or.apiKey && st.orKey) or.apiKey = st.orKey;
+
+    st.aiProviders = repaired;
     return st.aiProviders;
   };
 
