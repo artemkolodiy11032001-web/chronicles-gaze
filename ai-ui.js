@@ -228,7 +228,7 @@
             const ms = Math.round(performance.now() - t0);
             if (stEl) stEl.innerHTML = `<span class="ai-ok">✓ ${m} (${ms} мс)</span>`;
           } catch (e) {
-            const rep = typeof window.autoReplaceBrokenModel === "function" ? window.autoReplaceBrokenModel(st, prov.id, m, e.message) : null;
+            const rep = typeof window.autoReplaceBrokenModel === "function" ? window.autoReplaceBrokenModel(st, prov, m, e.message) : null;
             window.renderAiSettingsUI(st);
             const afterEl = document.getElementById(`aiSt_${prov.id}`);
             if (afterEl) afterEl.innerHTML = `<span class="ai-warn">✕ Сбой${rep ? " -> " + rep : ""}: ${e.message}</span>`;
