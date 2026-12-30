@@ -1,278 +1,270 @@
-// Компактное ядро ИИ: литературный рейтинг, автозамена битых моделей и оценка тапом
+// Ядро ИИ, сквозной рейтинг литературности, автозамена моделей и оценка тапом «Хроники Взора»
 (function() {
-  const PENALTY_MS = 300000;
-  const DEMOTE_LIMIT = -15;
-  const DEFAULTS = [
-    { id: "google", name: "Google AI Studio", enabled: true, apiKey: "", primaryModel: "gemini-3.8-flash", fallbackModel: "gemini-3.5-flash-lite", manualPrimary: false, manualFallback: false, onlyFree: false, models: ["gemini-3.8-flash", "gemini-3.5-pro", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.0-flash"] },
-    { id: "groq", name: "Groq (Быстрый)", enabled: true, apiKey: "", primaryModel: "llama-3.3-70b-versatile", fallbackModel: "llama-3.1-8b-instant", manualPrimary: false, manualFallback: false, onlyFree: false, models: ["llama-3.3-70b-versatile", "qwen-qwq-32b", "gemma2-9b-it", "llama-3.1-8b-instant"] },
-    { id: "openrouter", name: "OpenRouter (Ролевые)", enabled: true, apiKey: "", primaryModel: "deepseek/deepseek-chat-v3-0324:free", fallbackModel: "meta-llama/llama-3.3-70b-instruct:free", manualPrimary: false, manualFallback: false, onlyFree: true, models: ["deepseek/deepseek-chat-v3-0324:free", "meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen-2.5-72b-instruct:free", "mistralai/mistral-small-3.1-24b-instruct:free"] }
+  const PENALTY_MS = 5 * 60 * 1000;
+
+  const DEFAULT_PROVIDERS = [
+    {
+      id: "google", name: "Google AI Studio", enabled: true, apiKey: "",
+      primaryModel: "gemini-3.8-flash", fallbackModel: "gemini-3.5-flash-lite",
+      manualPrimary: false, manualFallback: false, onlyFree: false,
+      models: ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.0-flash"]
+    },
+    {
+      id: "groq", name: "Groq (Быстрый)", enabled: true, apiKey: "",
+      primaryModel: "llama-3.3-70b-versatile", fallbackModel: "llama-3.1-8b-instant",
+      manualPrimary: false, manualFallback: false, onlyFree: false,
+      models: ["llama-3.3-70b-versatile", "qwen-qwq-32b", "llama-3.1-8b-instant", "gemma2-9b-it"]
+    },
+    {
+      id: "openrouter", name: "OpenRouter (Ролевые)", enabled: true, apiKey: "",
+      primaryModel: "deepseek/deepseek-chat-v3-0324:free", fallbackModel: "meta-llama/llama-3.3-70b-instruct:free",
+      manualPrimary: false, manualFallback: false, onlyFree: true,
+      models: ["deepseek/deepseek-chat-v3-0324:free", "meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen-2.5-72b-instruct:free", "mistralai/mistral-small-3.1-24b-instruct:free"]
+    }
   ];
 
   const penalties = {};
-  let lastMeta = null;
+  window._aiPenalties = penalties;
 
-  function baseScore(name) {
-    const m = (name || "").toLowerCase();
-    let s = 50;
-    if (m.includes("deepseek-chat") || m.includes("deepseek-v3")) s += 45;
-    if (m.includes("hermes") || m.includes("mythomax") || m.includes("wizard") || m.includes("lumimaid") || m.includes("rocinante")) s += 42;
-    if (m.includes("pro") && !m.includes("prompt")) s += 40;
-    if (m.includes("70b") || m.includes("72b") || m.includes("large")) s += 38;
-    if (m.includes("claude") || m.includes("gpt-4o")) s += 36;
-    if (m.includes("gemini-3.8-flash") || m.includes("gemini-3.5-flash") || m.includes("gemini-2.5")) s += 34;
-    if (m.includes("qwen") && (m.includes("32b") || m.includes("2.5") || m.includes("3"))) s += 30;
-    if (m.includes("mistral") || m.includes("nemo") || m.includes("command-r")) s += 28;
-    if (m.includes("lite") || m.includes("mini") || m.includes("nano")) s -= 12;
-    if (m.includes("8b") || m.includes("7b") || m.includes("9b") || m.includes("3b") || m.includes("1b")) s -= 15;
-    if (m.includes("instant")) s -= 8;
-    return s;
-  }
+  window.getLiteraryScore = function(st, providerId, modelName) {
+    if (!modelName) return 0;
+    const m = modelName.toLowerCase();
+    let score = 50;
+    if (m.includes("deepseek-chat") || m.includes("deepseek-r1")) score += 35;
+    if (m.includes("pro") || m.includes("large") || m.includes("hermes") || m.includes("nemo")) score += 28;
+    if (m.includes("70b") || m.includes("72b") || m.includes("90b") || m.includes("120b")) score += 26;
+    if (m.includes("32b") || m.includes("24b") || m.includes("27b") || m.includes("3.8-flash") || m.includes("3.5-flash")) score += 18;
+    if (m.includes("qwen") || m.includes("mistral") || m.includes("claude") || m.includes("gpt-4")) score += 12;
+    if (m.includes("8b") || m.includes("7b") || m.includes("9b") || m.includes("lite") || m.includes("mini") || m.includes("3b") || m.includes("1b")) score -= 18;
 
-  function getScore(st, pid, m) {
-    return baseScore(m) + (((st && st.modelRatings) || {})[`${pid}::${m}`] || 0);
-  }
-
-  function sortModels(st, pid, list) {
-    return [...new Set(list)].sort((a, b) => (getScore(st, pid, b) - getScore(st, pid, a)) || a.localeCompare(b));
-  }
-
-  function getPenalty(pid, m) {
-    const e = penalties[`${pid}::${m}`];
-    if (!e) return null;
-    if (Date.now() >= e.until) { delete penalties[`${pid}::${m}`]; return null; }
-    return e;
-  }
-
-  function autoReplaceModel(st, pid, broken) {
-    const prov = window.ensureAiConfig(st).find(p => p.id === pid);
-    if (!prov) return;
-    const rat = st.modelRatings || {};
-    const pool = sortModels(st, pid, prov.models || []);
-    const pick = excl => pool.find(m => !excl.includes(m) && !getPenalty(pid, m) && (rat[`${pid}::${m}`] || 0) > DEMOTE_LIMIT);
-    let changed = false;
-
-    if (!prov.manualPrimary && prov.primaryModel === broken) {
-      if (prov.fallbackModel && prov.fallbackModel !== broken && !getPenalty(pid, prov.fallbackModel)) {
-        const old = prov.primaryModel;
-        prov.primaryModel = prov.fallbackModel;
-        prov.fallbackModel = pick([prov.primaryModel, old]) || old;
-        changed = true;
-      } else {
-        const next = pick([broken, prov.fallbackModel]);
-        if (next) { prov.primaryModel = next; changed = true; }
-      }
-    }
-    if (!prov.manualFallback && prov.fallbackModel === broken) {
-      const next = pick([broken, prov.primaryModel]);
-      if (next) { prov.fallbackModel = next; changed = true; }
-    }
-    if (changed) {
-      if (window.saveGame) window.saveGame();
-      const mod = document.getElementById("settingsModal");
-      if (mod && mod.classList.contains("open") && window.renderAiSettingsUI) window.renderAiSettingsUI(st);
-    }
-  }
-
-  function setPenalty(st, pid, m, reason) {
-    penalties[`${pid}::${m}`] = { until: Date.now() + PENALTY_MS, reason: (reason || "Сбой").slice(0, 55) };
-    if (st) autoReplaceModel(st, pid, m);
-  }
-
-  function filterModels(pid, ids, onlyFree) {
-    const ban = ["embed", "whisper", "tts", "audio", "speech", "imagen", "image", "vision", "dall-e", "flux", "diffusion", "moderation", "guard", "rerank", "aqa", "bison", "gecko", "coder", "codestral", "math", "deepresearch"];
-    return [...new Set(ids.filter(id => {
-      const l = id.toLowerCase();
-      if (ban.some(b => l.includes(b))) return false;
-      if (pid === "google" && !l.includes("gemini")) return false;
-      if (pid === "openrouter" && onlyFree && !l.endsWith(":free")) return false;
-      return true;
-    }))];
-  }
-
-  async function callApi(pid, key, model, sys, usr, maxT = 1000) {
-    if (pid === "google") {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(13000),
-        body: JSON.stringify({ contents: [{ parts: [{ text: sys + "
-
-Вмешательство игрока: " + usr }] }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: maxT, temperature: 0.85 } })
-      });
-      const d = await r.json();
-      if (d.error) throw new Error(d.error.message);
-      if (!d.candidates?.[0]?.content) throw new Error("Пустой ответ");
-      return d.candidates[0].content.parts[0].text;
-    }
-    const url = pid === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions";
-    const hdr = { "Content-Type": "application/json", "Authorization": "Bearer " + key };
-    if (pid === "openrouter") { hdr["HTTP-Referer"] = location.href; hdr["X-Title"] = "Chronicles of Gaze"; }
-    const body = { model, messages: [{ role: "system", content: sys }, { role: "user", content: usr }], max_tokens: maxT, temperature: 0.85 };
-    if (pid === "groq") body.response_format = { type: "json_object" };
-    const r = await fetch(url, { method: "POST", headers: hdr, signal: AbortSignal.timeout(15000), body: JSON.stringify(body) });
-    const d = await r.json();
-    if (d.error) throw new Error(d.error.message);
-    if (!d.choices?.[0]?.message) throw new Error("Пустой ответ");
-    return d.choices[0].message.content;
-  }
-
-  async function fetchModels(st, pid) {
-    const prov = window.ensureAiConfig(st).find(p => p.id === pid);
-    if (!prov || !prov.apiKey.trim()) return alert("Сначала вставь API-ключ.");
-    const el = document.getElementById(`aiStatus_${pid}`);
-    if (el) el.innerHTML = `<span class="ai-warn">⏳ Загрузка...</span>`;
-    try {
-      const key = prov.apiKey.trim();
-      let raw = [];
-      if (pid === "google") {
-        const d = await (await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(10000) })).json();
-        if (d.error) throw new Error(d.error.message);
-        raw = (d.models || []).filter(m => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes("generateContent")).map(m => (m.name || "").replace(/^models\//, ""));
-      } else {
-        const u = pid === "groq" ? "https://api.groq.com/openai/v1/models" : "https://openrouter.ai/api/v1/models";
-        const d = await (await fetch(u, { headers: { "Authorization": "Bearer " + key }, signal: AbortSignal.timeout(12000) })).json();
-        if (d.error) throw new Error(d.error.message);
-        raw = (d.data || []).map(m => m.id);
-      }
-      const clean = filterModels(pid, raw, prov.onlyFree);
-      if (!clean.length) throw new Error("Модели не найдены");
-      prov.models = sortModels(st, pid, clean);
-      if (!prov.manualPrimary && (!prov.models.includes(prov.primaryModel) || getPenalty(pid, prov.primaryModel))) prov.primaryModel = prov.models[0];
-      if (!prov.manualFallback && (!prov.models.includes(prov.fallbackModel) || getPenalty(pid, prov.fallbackModel))) prov.fallbackModel = prov.models[1] || prov.models[0];
-      if (window.saveGame) window.saveGame();
-      if (window.renderAiSettingsUI) window.renderAiSettingsUI(st);
-      const el2 = document.getElementById(`aiStatus_${pid}`);
-      if (el2) el2.innerHTML = `<span class="ai-ok">✓ Загружено: ${prov.models.length}</span>`;
-    } catch (e) {
-      if (el) el.innerHTML = `<span class="ai-warn">✕ ${e.message}</span>`;
-    }
-  }
-
-  async function testProvider(st, pid) {
-    const prov = window.ensureAiConfig(st).find(p => p.id === pid);
-    if (!prov || !prov.apiKey.trim()) return alert("Вставь API-ключ.");
-    const m = (prov.primaryModel || prov.models[0] || "").trim();
-    const el = document.getElementById(`aiStatus_${pid}`);
-    if (el) el.innerHTML = `<span class="ai-warn">⚡ Проверка ${m}...</span>`;
-    const t0 = performance.now();
-    try {
-      await callApi(pid, prov.apiKey.trim(), m, 'Ответь строго JSON: {"ok":true}', "Тест", 50);
-      delete penalties[`${pid}::${m}`];
-      if (el) el.innerHTML = `<span class="ai-ok">✓ ${m} (${Math.round(performance.now() - t0)} мс)</span>`;
-    } catch (e) {
-      setPenalty(st, pid, m, e.message);
-      if (el) el.innerHTML = `<span class="ai-warn">✕ ${m}: ${e.message}</span>`;
-    }
-  }
-
-  function rateLog(st, hero, idx, vote) {
-    const entry = hero.logs[idx];
-    if (!entry?.aiMeta) return;
-    window.ensureAiConfig(st);
-    const k = `${entry.aiMeta.providerId}::${entry.aiMeta.modelName}`;
-    const prev = entry.userRating || 0;
-    if (prev === 1) st.modelRatings[k] = (st.modelRatings[k] || 0) - 5;
-    if (prev === -1) st.modelRatings[k] = (st.modelRatings[k] || 0) + 10;
-    entry.userRating = prev === vote ? 0 : vote;
-    if (entry.userRating === 1) st.modelRatings[k] = (st.modelRatings[k] || 0) + 5;
-    if (entry.userRating === -1) {
-      st.modelRatings[k] = (st.modelRatings[k] || 0) - 10;
-      if (st.modelRatings[k] <= DEMOTE_LIMIT) autoReplaceModel(st, entry.aiMeta.providerId, entry.aiMeta.modelName);
-    }
-    if (window.saveGame) window.saveGame();
-    if (window.renderStory) window.renderStory();
-  }
-
-  function initTapRating() {
-    const s = document.createElement("style");
-    s.textContent = `.msg.rateable{cursor:pointer}.msg-rb{float:right;font-size:11px;margin-left:6px}.msg-rbar{margin-top:8px;padding-top:6px;border-top:1px dashed var(--border);display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;color:var(--text-muted)}.rbtn{background:var(--panel-light);border:1px solid var(--border);color:var(--text);padding:4px 9px;border-radius:6px;font-size:12px;cursor:pointer}.rbtn.lk{border-color:#2ecc71;color:#2ecc71}.rbtn.dl{border-color:#e74c3c;color:#e74c3c}`;
-    document.head.appendChild(s);
-
-    const feed = document.getElementById("storyFeed");
-    if (!feed) return;
-    const sync = () => {
-      const st = window.state;
-      const hero = st?.heroes?.find(h => h.id === st.activeHeroId) || st?.heroes?.[0];
-      if (!hero) return;
-      feed.querySelectorAll(".msg").forEach((node, idx) => {
-        const entry = hero.logs[idx];
-        if (!entry) return;
-        if (!entry.aiMeta && lastMeta && (entry.type === "world" || entry.type === "hero-thought")) entry.aiMeta = { ...lastMeta };
-        if (!entry.aiMeta || node.dataset.rb === "1") return;
-        node.dataset.rb = "1";
-        node.classList.add("rateable");
-        if (entry.userRating) {
-          const b = document.createElement("span");
-          b.className = "msg-rb";
-          b.textContent = entry.userRating === 1 ? "👍" : "👎";
-          node.insertBefore(b, node.firstChild);
-        }
-        node.onclick = e => {
-          if (e.target.closest(".rbtn")) return;
-          const old = node.querySelector(".msg-rbar");
-          if (old) return old.remove();
-          feed.querySelectorAll(".msg-rbar").forEach(x => x.remove());
-          const bar = document.createElement("div");
-          bar.className = "msg-rbar";
-          bar.innerHTML = `<span>🎭 ${entry.aiMeta.modelName}</span><div style="display:flex;gap:6px"><button type="button" class="rbtn ${entry.userRating === 1 ? "lk" : ""}" data-v="1">👍 Хорошо</button><button type="button" class="rbtn ${entry.userRating === -1 ? "dl" : ""}" data-v="-1">👎 Плохо</button></div>`;
-          bar.querySelectorAll(".rbtn").forEach(b => b.onclick = ev => { ev.stopPropagation(); rateLog(st, hero, idx, +b.dataset.v); });
-          node.appendChild(bar);
-        };
-      });
-      lastMeta = null;
-    };
-    new MutationObserver(sync).observe(feed, { childList: true });
-    sync();
-  }
+    const ratings = (st && st.modelRatings) || {};
+    const userBonus = Number(ratings[`${providerId}::${modelName}`]) || 0;
+    return score + userBonus;
+  };
 
   window.ensureAiConfig = function(st) {
-    if (typeof st.literaryPriority === "undefined") st.literaryPriority = true;
+    if (typeof st.autoLiteraryRank === "undefined") st.autoLiteraryRank = true;
     if (!st.modelRatings) st.modelRatings = {};
-    if (!Array.isArray(st.aiProviders) || !st.aiProviders.length) {
-      st.aiProviders = JSON.parse(JSON.stringify(DEFAULTS));
-      const g = st.aiProviders[0], gr = st.aiProviders[1], or = st.aiProviders[2];
-      if (st.apiKey) g.apiKey = st.apiKey;
-      if (st.model) { g.primaryModel = st.model; if (!g.models.includes(st.model)) g.models.unshift(st.model); }
-      if (st.groqKey) gr.apiKey = st.groqKey;
-      if (st.orKey) or.apiKey = st.orKey;
+    if (!st.aiProviders || !Array.isArray(st.aiProviders) || st.aiProviders.length === 0) {
+      st.aiProviders = JSON.parse(JSON.stringify(DEFAULT_PROVIDERS));
+      const g = st.aiProviders.find(p => p.id === "google");
+      const gr = st.aiProviders.find(p => p.id === "groq");
+      const or = st.aiProviders.find(p => p.id === "openrouter");
+      if (g && st.apiKey) g.apiKey = st.apiKey;
+      if (g && st.model) {
+        g.primaryModel = st.model;
+        if (!g.models.includes(st.model)) g.models.unshift(st.model);
+      }
+      if (gr && st.groqKey) gr.apiKey = st.groqKey;
+      if (or && st.orKey) or.apiKey = st.orKey;
     }
     return st.aiProviders;
   };
 
-  window.hasAnyActiveAiKey = st => window.ensureAiConfig(st).some(p => p.enabled && p.apiKey?.trim());
-  window.clearAllAiPenalties = st => { Object.keys(penalties).forEach(k => delete penalties[k]); if (st && window.renderAiSettingsUI) window.renderAiSettingsUI(st); };
+  window.hasAnyActiveAiKey = function(st) {
+    const list = window.ensureAiConfig(st);
+    return list.some(p => p.enabled && p.apiKey && p.apiKey.trim().length > 0);
+  };
 
-  window.executeCascadeAiTurn = async function(st, sys, usr) {
-    const okQ = [], penQ = [];
-    window.ensureAiConfig(st).forEach(p => {
-      if (!p.enabled || !p.apiKey?.trim()) return;
-      [...new Set([p.primaryModel, p.fallbackModel].map(x => (x || "").trim()).filter(Boolean))].forEach(m => {
-        const item = { pid: p.id, pname: p.name, key: p.apiKey.trim(), m, score: getScore(st, p.id, m) };
-        (getPenalty(p.id, m) ? penQ : okQ).push(item);
+  window.getAiPenalty = function(pid, model) {
+    const k = `${pid}::${model}`;
+    const e = penalties[k];
+    if (!e) return null;
+    if (Date.now() >= e.until) { delete penalties[k]; return null; }
+    return e;
+  };
+
+  function setPenalty(pid, model, reason) {
+    penalties[`${pid}::${model}`] = { until: Date.now() + PENALTY_MS, reason: (reason || "Ошибка").slice(0, 55) };
+  }
+
+  window.autoReplaceBrokenModel = function(st, prov, brokenModel) {
+    if (!prov || !brokenModel) return;
+    const candidates = (prov.models || []).filter(m => m !== brokenModel && !window.getAiPenalty(prov.id, m));
+    candidates.sort((a, b) => window.getLiteraryScore(st, prov.id, b) - window.getLiteraryScore(st, prov.id, a));
+
+    if (prov.primaryModel === brokenModel && !prov.manualPrimary) {
+      if (prov.fallbackModel && prov.fallbackModel !== brokenModel && !window.getAiPenalty(prov.id, prov.fallbackModel)) {
+        prov.primaryModel = prov.fallbackModel;
+        const nextFb = candidates.find(m => m !== prov.primaryModel);
+        if (nextFb && !prov.manualFallback) prov.fallbackModel = nextFb;
+      } else if (candidates.length > 0) {
+        prov.primaryModel = candidates[0];
+        if (candidates[1] && !prov.manualFallback) prov.fallbackModel = candidates[1];
+      }
+    } else if (prov.fallbackModel === brokenModel && !prov.manualFallback) {
+      const nextFb = candidates.find(m => m !== prov.primaryModel);
+      if (nextFb) prov.fallbackModel = nextFb;
+    }
+    if (typeof window.saveGame === "function") window.saveGame();
+  };
+
+  window.fetchModelsForProvider = async function(st, providerId) {
+    const prov = window.ensureAiConfig(st).find(p => p.id === providerId);
+    if (!prov || !(prov.apiKey || "").trim()) throw new Error("Вставь API-ключ");
+    const key = prov.apiKey.trim();
+    let rawIds = [];
+
+    if (providerId === "google") {
+      const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?key=" + encodeURIComponent(key), { signal: AbortSignal.timeout(10000) });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error.message);
+      rawIds = (data.models || []).filter(m => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes("generateContent")).map(m => (m.name || "").replace(/^models\//, ""));
+    } else if (providerId === "groq") {
+      const res = await fetch("https://api.groq.com/openai/v1/models", { headers: { "Authorization": "Bearer " + key }, signal: AbortSignal.timeout(10000) });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error.message);
+      rawIds = (data.data || []).map(m => m.id);
+    } else if (providerId === "openrouter") {
+      const res = await fetch("https://openrouter.ai/api/v1/models", { headers: { "Authorization": "Bearer " + key }, signal: AbortSignal.timeout(12000) });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error.message);
+      rawIds = (data.data || []).map(m => m.id);
+    }
+
+    const banned = ["embed", "whisper", "tts", "audio", "speech", "imagen", "image", "dall-e", "flux", "guard", "rerank", "coder", "codestral", "aqa", "bison", "gecko"];
+    let clean = [...new Set(rawIds.filter(id => {
+      const low = id.toLowerCase();
+      if (banned.some(b => low.includes(b))) return false;
+      if (providerId === "google" && !low.includes("gemini")) return false;
+      if (providerId === "openrouter" && prov.onlyFree && !low.endsWith(":free")) return false;
+      return true;
+    }))];
+
+    if (clean.length === 0) throw new Error("Текстовые модели не найдены");
+    clean.sort((a, b) => window.getLiteraryScore(st, providerId, b) - window.getLiteraryScore(st, providerId, a));
+
+    prov.models = clean;
+    if (!prov.manualPrimary) prov.primaryModel = clean[0];
+    if (!prov.manualFallback) prov.fallbackModel = clean[1] || clean[0];
+    if (typeof window.saveGame === "function") window.saveGame();
+    return clean.length;
+  };
+
+  window.callSingleAiModel = async function(providerId, apiKey, modelName, sysPrompt, userPrompt, maxTokens = 1000) {
+    if (providerId === "google") {
+      const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(modelName) + ":generateContent?key=" + encodeURIComponent(apiKey);
+      const res = await fetch(url, {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(14000),
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: sysPrompt + "
+
+Вмешательство игрока: " + userPrompt }] }],
+          generationConfig: { responseMimeType: "application/json", maxOutputTokens: maxTokens, temperature: 0.85 }
+        })
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error.message);
+      if (!data.candidates || !data.candidates[0]) throw new Error("Пустой ответ");
+      return data.candidates[0].content.parts[0].text;
+    }
+
+    const endpoint = providerId === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions";
+    const headers = { "Content-Type": "application/json", "Authorization": "Bearer " + apiKey };
+    if (providerId === "openrouter") { headers["HTTP-Referer"] = location.href; headers["X-Title"] = "Chronicles of Gaze"; }
+
+    const body = {
+      model: modelName,
+      messages: [{ role: "system", content: sysPrompt }, { role: "user", content: userPrompt }],
+      max_tokens: maxTokens, temperature: 0.85
+    };
+    if (providerId === "groq") body.response_format = { type: "json_object" };
+
+    const res = await fetch(endpoint, { method: "POST", headers, signal: AbortSignal.timeout(15000), body: JSON.stringify(body) });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error.message);
+    if (!data.choices || !data.choices[0]) throw new Error("Пустой ответ");
+    return data.choices[0].message.content;
+  };
+
+  window.executeCascadeAiTurn = async function(st, sysPrompt, userPrompt) {
+    const providers = window.ensureAiConfig(st);
+    const healthy = [], penalized = [];
+
+    providers.forEach((prov, pIdx) => {
+      if (!prov.enabled || !(prov.apiKey || "").trim()) return;
+      const key = prov.apiKey.trim();
+      const models = [...new Set([prov.primaryModel, prov.fallbackModel].map(m => (m || "").trim()).filter(Boolean))];
+      models.forEach((modelName, mIdx) => {
+        const item = {
+          providerId: prov.id, providerName: prov.name, apiKey: key, modelName,
+          litScore: window.getLiteraryScore(st, prov.id, modelName),
+          manualOrder: pIdx * 10 + mIdx
+        };
+        if (window.getAiPenalty(prov.id, modelName)) penalized.push(item);
+        else healthy.push(item);
       });
     });
-    if (st.literaryPriority) {
-      okQ.sort((a, b) => b.score - a.score);
-      penQ.sort((a, b) => b.score - a.score);
+
+    if (st.autoLiteraryRank) {
+      healthy.sort((a, b) => b.litScore - a.litScore);
+      penalized.sort((a, b) => b.litScore - a.litScore);
     }
-    const plan = okQ.length ? [...okQ, ...penQ.slice(0, 1)] : penQ;
-    const errs = [];
-    for (const s of plan) {
+
+    const queue = healthy.length > 0 ? [...healthy, ...penalized.slice(0, 1)] : penalized;
+    const errorsLog = [];
+
+    for (const step of queue) {
       try {
-        const rawText = await callApi(s.pid, s.key, s.m, sys, usr, 1000);
-        delete penalties[`${s.pid}::${s.m}`];
-        lastMeta = { providerId: s.pid, providerName: s.pname, modelName: s.m };
-        return { ok: true, rawText, used: `${s.pname} (${s.m})` };
+        const rawText = await window.callSingleAiModel(step.providerId, step.apiKey, step.modelName, sysPrompt, userPrompt, 1000);
+        delete penalties[`${step.providerId}::${step.modelName}`];
+        return {
+          ok: true, rawText, used: `${step.providerName} (${step.modelName})`,
+          modelMeta: { providerId: step.providerId, modelName: step.modelName }
+        };
       } catch (e) {
-        setPenalty(st, s.pid, s.m, e.message);
-        errs.push(`[${s.pname}/${s.m}]: ${e.message}`);
+        setPenalty(step.providerId, step.modelName, e.message);
+        const prov = providers.find(p => p.id === step.providerId);
+        window.autoReplaceBrokenModel(st, prov, step.modelName);
+        errorsLog.push(`[${step.providerName}/${step.modelName}]: ${e.message}`);
       }
     }
-    return { ok: false, errorsLog: errs };
+    return { ok: false, errorsLog };
   };
 
-  window.AiCore = {
-    getScore, sortModels, getPenalty, fetchModels, testProvider,
-    getPenaltyCount: () => Object.keys(penalties).filter(k => getPenalty(...k.split("::"))).length
-  };
+  window.attachRatingToMessageElement = function(div, entry, st, hero) {
+    if (!entry || (entry.type !== "world" && entry.type !== "hero-thought") || !entry.modelMeta) return;
+    div.style.cursor = "pointer";
+    if (entry.userRating) {
+      const badge = document.createElement("span");
+      badge.style.cssText = "float:right; font-size:calc(11px * var(--font-scale, 1)); opacity:0.85; margin-left:6px;";
+      badge.textContent = entry.userRating === "up" ? "👍" : "👎";
+      div.prepend(badge);
+    }
+    div.addEventListener("click", () => {
+      const existing = div.querySelector(".ai-rate-bar");
+      if (existing) { existing.remove(); return; }
+      document.querySelectorAll(".ai-rate-bar").forEach(el => el.remove());
 
-  document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", initTapRating) : initTapRating();
+      const bar = document.createElement("div");
+      bar.className = "ai-rate-bar";
+      bar.style.cssText = "margin-top:8px; padding-top:6px; border-top:1px dashed var(--border); display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:calc(11px * var(--font-scale, 1));";
+      const shortName = entry.modelMeta.modelName.split("/").pop();
+      bar.innerHTML = `<span style="color:var(--text-muted); overflow:hidden; text-overflow:ellipsis;">🤖 ${shortName}</span>
+        <div style="display:flex; gap:6px; flex-shrink:0;">
+          <button type="button" data-r="up" style="background:var(--panel-light); border:1px solid var(--accent-green); color:#2ecc71; padding:3px 8px; border-radius:6px; cursor:pointer;">👍 Хорошо</button>
+          <button type="button" data-r="down" style="background:var(--panel-light); border:1px solid var(--accent-red); color:#e74c3c; padding:3px 8px; border-radius:6px; cursor:pointer;">👎 Плохо</button>
+        </div>`;
+      bar.addEventListener("click", e => {
+        e.stopPropagation();
+        const r = e.target.dataset.r;
+        if (!r) return;
+        const key = `${entry.modelMeta.providerId}::${entry.modelMeta.modelName}`;
+        st.modelRatings = st.modelRatings || {};
+        const prev = entry.userRating;
+        if (prev === "up") st.modelRatings[key] = (st.modelRatings[key] || 0) - 5;
+        if (prev === "down") st.modelRatings[key] = (st.modelRatings[key] || 0) + 10;
+
+        entry.userRating = r;
+        st.modelRatings[key] = (st.modelRatings[key] || 0) + (r === "up" ? 5 : -10);
+        if (r === "down" && st.modelRatings[key] <= -15) {
+          const prov = (st.aiProviders || []).find(p => p.id === entry.modelMeta.providerId);
+          window.autoReplaceBrokenModel(st, prov, entry.modelMeta.modelName);
+        }
+        if (typeof window.saveGame === "function") window.saveGame();
+        if (typeof window.renderAll === "function") window.renderAll();
+      });
+      div.appendChild(bar);
+    });
+  };
 })();

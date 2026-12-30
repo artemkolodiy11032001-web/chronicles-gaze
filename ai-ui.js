@@ -1,109 +1,244 @@
-// Интерфейс настроек провайдеров ИИ и рейтинга литературности для «Хроники Взора»
+// Модуль интерфейса настроек провайдеров и моделей для «Хроники Взора»
 (function() {
-  function injectStyles() {
-    if (document.getElementById("aiUiStyles")) return;
-    const s = document.createElement("style");
-    s.id = "aiUiStyles";
-    s.textContent = `
-      .ai-card{background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:10px;display:flex;flex-direction:column;gap:8px}
-      .ai-card.off{opacity:.55}
-      .ai-head{display:flex;justify-content:space-between;align-items:center;gap:6px}
-      .ai-title{font-size:13px;font-weight:700;color:var(--gold);display:flex;align-items:center;gap:6px}
-      .ai-acts{display:flex;gap:4px;align-items:center}
-      .ai-btn{background:var(--panel-light);border:1px solid var(--border);color:var(--text);padding:4px 7px;border-radius:6px;font-size:11px;cursor:pointer}
-      .ai-btn:disabled{opacity:.35;cursor:default}
-      .ai-btn.gold{border-color:var(--gold-dim);color:var(--gold)}
-      .ai-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-      .ai-fld{display:flex;flex-direction:column;gap:3px}
-      .ai-fhead{display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted)}
-      .ai-lnk{background:none;border:none;color:var(--accent-blue);font-size:11px;cursor:pointer}
-      .ai-stat{font-size:11px;color:var(--text-muted);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px}
-      .ai-ok{color:#2ecc71}.ai-warn{color:#e67e22}
-      .ai-ban{background:rgba(212,175,55,.1);border:1px solid var(--gold-dim);border-radius:8px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px}
+  function injectAiUiStyles() {
+    if (document.getElementById("aiUiModuleStyles")) return;
+    const style = document.createElement("style");
+    style.id = "aiUiModuleStyles";
+    style.textContent = `
+      .ai-top-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--bg); border: 1px solid var(--gold-dim); border-radius: 8px; padding: 8px 10px; font-size: calc(12px * var(--font-scale, 1)); }
+      .ai-provider-card { background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+      .ai-provider-card.disabled-card { opacity: 0.55; }
+      .ai-prov-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .ai-prov-title { font-size: calc(13px * var(--font-scale, 1)); font-weight: 700; color: var(--gold); display: flex; align-items: center; gap: 6px; }
+      .ai-prov-actions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+      .ai-mini-btn { background: var(--panel-light); border: 1px solid var(--border); color: var(--text); padding: 4px 8px; border-radius: 6px; font-size: calc(11px * var(--font-scale, 1)); cursor: pointer; }
+      .ai-mini-btn:disabled { opacity: 0.35; cursor: default; }
+      .ai-mini-btn.gold { border-color: var(--gold-dim); color: var(--gold); }
+      .ai-row-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+      .ai-field-wrap { display: flex; flex-direction: column; gap: 3px; }
+      .ai-field-head { display: flex; justify-content: space-between; align-items: center; font-size: calc(11px * var(--font-scale, 1)); color: var(--text-muted); }
+      .ai-edit-toggle { background: none; border: none; color: var(--accent-blue); font-size: calc(11px * var(--font-scale, 1)); cursor: pointer; padding: 0; }
+      .ai-status-line { font-size: calc(11px * var(--font-scale, 1)); color: var(--text-muted); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
+      .ai-badge-ok { color: #2ecc71; }
+      .ai-badge-warn { color: #e67e22; }
+      .ai-checkbox-lbl { font-size: calc(11px * var(--font-scale, 1)); color: var(--text); display: flex; align-items: center; gap: 6px; cursor: pointer; }
     `;
-    document.head.appendChild(s);
+    document.head.appendChild(style);
   }
 
-  function slotHtml(st, p, slot, idx) {
-    const isP = slot === "primary";
-    const val = isP ? p.primaryModel : p.fallbackModel;
-    const man = isP ? p.manualPrimary : p.manualFallback;
-    const list = window.AiCore.sortModels(st, p.id, [val, ...(p.models || [])].filter(Boolean));
-    const opts = list.map(m => {
-      const star = window.AiCore.getScore(st, p.id, m) >= 85 ? "★ " : "";
-      return `<option value="${m.replace(/"/g, "&quot;")}" ${m === val ? "selected" : ""}>${star}${m}</option>`;
+  function escAttr(str) {
+    return String(str || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  }
+
+  function buildModelSelectHtml(st, prov, slot, idx) {
+    const isPrim = slot === "primary";
+    const cur = isPrim ? prov.primaryModel : prov.fallbackModel;
+    const isManual = isPrim ? prov.manualPrimary : prov.manualFallback;
+    const lbl = isPrim ? "Основная модель:" : "Резервная модель:";
+
+    const opts = [...new Set([cur, ...(prov.models || [])].filter(Boolean))];
+    const optsHtml = opts.map(m => {
+      const score = typeof window.getLiteraryScore === "function" ? window.getLiteraryScore(st, prov.id, m) : 50;
+      const star = score >= 75 ? "★ " : "";
+      return `<option value="${escAttr(m)}" ${m === cur ? "selected" : ""}>${star}${escAttr(m)}</option>`;
     }).join("");
-    return `<div class="ai-fld"><div class="ai-fhead"><span>${isP ? "Основная:" : "Резервная:"}</span><button type="button" class="ai-lnk" data-act="man" data-i="${idx}" data-s="${slot}">${man ? "📋 Список" : "✎ Ручной"}</button></div>${man ? `<input type="text" class="ai-minp" data-i="${idx}" data-s="${slot}" value="${(val || "").replace(/"/g, "&quot;")}">` : `<select class="ai-msel" data-i="${idx}" data-s="${slot}">${opts}</select>`}</div>`;
+
+    return `
+      <div class="ai-field-wrap">
+        <div class="ai-field-head">
+          <span>${lbl}</span>
+          <button type="button" class="ai-edit-toggle" data-ai-act="manual" data-idx="${idx}" data-slot="${slot}">
+            ${isManual ? "📋 Список" : "✎ Вручную"}
+          </button>
+        </div>
+        ${isManual
+          ? `<input type="text" class="ai-model-inp" data-idx="${idx}" data-slot="${slot}" autocomplete="off" value="${escAttr(cur)}" placeholder="Имя модели...">`
+          : `<select class="ai-model-sel" data-idx="${idx}" data-slot="${slot}">${optsHtml}</select>`
+        }
+      </div>`;
+  }
+
+  async function handleTestProvider(st, prov) {
+    const statusEl = document.getElementById(`aiStatus_${prov.id}`);
+    const key = (prov.apiKey || "").trim();
+    const model = (prov.primaryModel || (prov.models && prov.models[0]) || "").trim();
+    if (!key) { alert("Вставь API-ключ для проверки."); return; }
+    if (!model) { alert("Выбери модель."); return; }
+
+    if (statusEl) statusEl.innerHTML = `<span class="ai-badge-warn">⚡ Проверка ${escAttr(model)}...</span>`;
+    const t0 = performance.now();
+    try {
+      await window.callSingleAiModel(prov.id, key, model, 'Ответь строго JSON: {"ok":true}', "Тест", 50);
+      const ms = Math.round(performance.now() - t0);
+      if (window._aiPenalties) delete window._aiPenalties[`${prov.id}::${model}`];
+      if (statusEl) statusEl.innerHTML = `<span class="ai-badge-ok">✓ ${escAttr(model)} ответила за ${ms} мс</span>`;
+    } catch (e) {
+      if (window._aiPenalties) {
+        window._aiPenalties[`${prov.id}::${model}`] = { until: Date.now() + 300000, reason: e.message.slice(0, 50) };
+      }
+      if (typeof window.autoReplaceBrokenModel === "function") {
+        window.autoReplaceBrokenModel(st, prov, model);
+      }
+      window.renderAiSettingsUI(st);
+      const freshStatus = document.getElementById(`aiStatus_${prov.id}`);
+      if (freshStatus) {
+        freshStatus.innerHTML = `<span class="ai-badge-warn">✕ Сбой (${escAttr(model)}): ${escAttr(e.message)} — заменена</span>`;
+      }
+    }
   }
 
   window.renderAiSettingsUI = function(st) {
-    injectStyles();
+    injectAiUiStyles();
     const box = document.getElementById("aiProvidersContainer");
-    if (!box || !window.AiCore) return;
-    const list = window.ensureAiConfig(st);
+    if (!box) return;
+
+    const providers = typeof window.ensureAiConfig === "function" ? window.ensureAiConfig(st) : [];
     box.innerHTML = "";
 
-    const ban = document.createElement("div");
-    ban.className = "ai-ban";
-    ban.innerHTML = `<div><strong style="color:var(--gold);display:block">🎭 Приоритет по литературности</strong><span style="font-size:11px;color:var(--text-muted)">Лучший рассказчик из всех 3 списков + твои 👍/👎</span></div><input type="checkbox" id="litToggle" ${st.literaryPriority ? "checked" : ""} style="width:18px;height:18px;accent-color:var(--gold)">`;
-    box.appendChild(ban);
-    ban.querySelector("#litToggle").onchange = e => { st.literaryPriority = e.target.checked; if (window.saveGame) window.saveGame(); };
+    // Верхняя панель: авто-приоритет по литературности и сброс оценок/штрафов
+    const topBar = document.createElement("div");
+    topBar.className = "ai-top-bar";
+    const hasRatings = st.modelRatings && Object.keys(st.modelRatings).length > 0;
+    const hasPenalties = window._aiPenalties && Object.keys(window._aiPenalties).length > 0;
+    topBar.innerHTML = `
+      <label class="ai-checkbox-lbl">
+        <input type="checkbox" id="aiAutoLitChk" ${st.autoLiteraryRank ? "checked" : ""}>
+        <span>🎭 Авто-приоритет по литературности</span>
+      </label>
+      <div style="display:flex; gap:4px; flex-wrap:wrap;">
+        ${hasPenalties ? `<button type="button" class="ai-mini-btn" id="aiClearPenBtn">Сброс штрафов</button>` : ""}
+        ${hasRatings ? `<button type="button" class="ai-mini-btn" id="aiClearRateBtn">Сброс оценок</button>` : ""}
+      </div>
+    `;
+    box.appendChild(topBar);
 
-    const penCnt = window.AiCore.getPenaltyCount();
-    const ratCnt = Object.keys(st.modelRatings || {}).length;
-    if (penCnt > 0 || ratCnt > 0) {
-      const wb = document.createElement("div");
-      wb.style.cssText = "display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;background:rgba(230,126,34,.12);border:1px solid #e67e22;border-radius:8px;padding:6px 10px;font-size:11px;color:#f39c12";
-      wb.innerHTML = `<span>${penCnt ? `⏳ В карантине: ${penCnt}` : `👍 Оценено: ${ratCnt}`}</span><div style="display:flex;gap:6px">${penCnt ? `<button type="button" class="ai-btn" id="clrPen">Сброс штрафов</button>` : ""}${ratCnt ? `<button type="button" class="ai-btn" id="clrRat">Сброс 👍/👎</button>` : ""}</div>`;
-      box.appendChild(wb);
-      if (wb.querySelector("#clrPen")) wb.querySelector("#clrPen").onclick = () => window.clearAllAiPenalties(st);
-      if (wb.querySelector("#clrRat")) wb.querySelector("#clrRat").onclick = () => { st.modelRatings = {}; if (window.saveGame) window.saveGame(); window.renderAiSettingsUI(st); };
-    }
+    topBar.querySelector("#aiAutoLitChk").addEventListener("change", e => {
+      st.autoLiteraryRank = e.target.checked;
+      if (typeof window.saveGame === "function") window.saveGame();
+    });
+    const clrPen = topBar.querySelector("#aiClearPenBtn");
+    if (clrPen) clrPen.onclick = () => { window._aiPenalties = {}; window.renderAiSettingsUI(st); };
+    const clrRate = topBar.querySelector("#aiClearRateBtn");
+    if (clrRate) clrRate.onclick = () => {
+      st.modelRatings = {};
+      if (typeof window.saveGame === "function") window.saveGame();
+      window.renderAiSettingsUI(st);
+    };
 
-    list.forEach((p, idx) => {
+    providers.forEach((prov, idx) => {
       const card = document.createElement("div");
-      card.className = `ai-card ${p.enabled ? "" : "off"}`;
-      const p1 = window.AiCore.getPenalty(p.id, p.primaryModel);
-      let stat = p.apiKey ? `<span class="ai-ok">● Готов</span>` : `<span>Нет ключа</span>`;
-      if (p1) stat = `<span class="ai-warn">⏳ Штраф (${Math.max(1, Math.ceil((p1.until - Date.now()) / 60000))} мин.): ${p1.reason}</span>`;
+      card.className = `ai-provider-card ${prov.enabled ? "" : "disabled-card"}`;
+
+      const pen1 = typeof window.getAiPenalty === "function" ? window.getAiPenalty(prov.id, prov.primaryModel) : null;
+      let statusHtml = `<span class="ai-badge-ok">● Готов к работе</span>`;
+      if (!prov.apiKey) statusHtml = `<span>Ключ не указан</span>`;
+      else if (pen1) {
+        const mins = Math.max(1, Math.ceil((pen1.until - Date.now()) / 60000));
+        statusHtml = `<span class="ai-badge-warn">⏳ Штраф (${mins} мин.): ${escAttr(pen1.reason)}</span>`;
+      }
 
       card.innerHTML = `
-        <div class="ai-head">
-          <div class="ai-title"><input type="checkbox" data-act="en" data-i="${idx}" ${p.enabled ? "checked" : ""}><span>#${idx + 1} ${p.name}</span></div>
-          <div class="ai-acts">
-            <button type="button" class="ai-btn" data-act="up" data-i="${idx}" ${idx === 0 ? "disabled" : ""}>▲</button>
-            <button type="button" class="ai-btn" data-act="dn" data-i="${idx}" ${idx === list.length - 1 ? "disabled" : ""}>▼</button>
-            <button type="button" class="ai-btn gold" data-act="ld" data-id="${p.id}">🔄 Модели</button>
-            <button type="button" class="ai-btn" data-act="ts" data-id="${p.id}">⚡ Тест</button>
+        <div class="ai-prov-head">
+          <div class="ai-prov-title">
+            <input type="checkbox" data-ai-act="enable" data-idx="${idx}" ${prov.enabled ? "checked" : ""}>
+            <span>#${idx + 1} ${escAttr(prov.name)}</span>
+          </div>
+          <div class="ai-prov-actions">
+            <button type="button" class="ai-mini-btn" data-ai-act="up" data-idx="${idx}" ${idx === 0 ? "disabled" : ""}>▲</button>
+            <button type="button" class="ai-mini-btn" data-ai-act="down" data-idx="${idx}" ${idx === providers.length - 1 ? "disabled" : ""}>▼</button>
+            <button type="button" class="ai-mini-btn gold" data-ai-act="fetch" data-id="${prov.id}">🔄 Модели</button>
+            <button type="button" class="ai-mini-btn" data-ai-act="test" data-id="${prov.id}">⚡ Тест</button>
           </div>
         </div>
-        <input type="text" class="secret-field ai-kinp" data-i="${idx}" autocomplete="off" spellcheck="false" value="${(p.apiKey || "").replace(/"/g, "&quot;")}" placeholder="API-ключ...">
-        <div class="ai-grid">${slotHtml(st, p, "primary", idx)}${slotHtml(st, p, "fallback", idx)}</div>
-        <div class="ai-stat"><span id="aiStatus_${p.id}">${stat}</span>${p.id === "openrouter" ? `<label style="display:flex;align-items:center;gap:4px"><input type="checkbox" data-act="fr" data-i="${idx}" ${p.onlyFree ? "checked" : ""}>Только :free</label>` : ""}</div>`;
+        <div>
+          <input type="text" class="secret-field ai-key-inp" data-idx="${idx}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" value="${escAttr(prov.apiKey)}" placeholder="Вставь API-ключ...">
+        </div>
+        <div class="ai-row-2col">
+          ${buildModelSelectHtml(st, prov, "primary", idx)}
+          ${buildModelSelectHtml(st, prov, "fallback", idx)}
+        </div>
+        <div class="ai-status-line">
+          <div id="aiStatus_${prov.id}">${statusHtml}</div>
+          ${prov.id === "openrouter" ? `
+            <label class="ai-checkbox-lbl">
+              <input type="checkbox" data-ai-act="free" data-idx="${idx}" ${prov.onlyFree ? "checked" : ""}>
+              <span>Только :free</span>
+            </label>` : ""}
+        </div>
+      `;
       box.appendChild(card);
     });
 
-    box.querySelectorAll(".ai-kinp").forEach(el => el.oninput = e => { list[+e.target.dataset.i].apiKey = e.target.value.trim(); });
-    box.querySelectorAll(".ai-msel,.ai-minp").forEach(el => {
-      el[el.tagName === "SELECT" ? "onchange" : "oninput"] = e => {
-        const i = +e.target.dataset.i;
-        if (e.target.dataset.s === "primary") list[i].primaryModel = e.target.value.trim();
-        else list[i].fallbackModel = e.target.value.trim();
-      };
+    box.querySelectorAll(".ai-key-inp").forEach(inp => {
+      inp.addEventListener("input", e => {
+        const i = Number(e.target.dataset.idx);
+        providers[i].apiKey = e.target.value.trim();
+        if (typeof window.saveGame === "function") window.saveGame();
+      });
     });
-    box.querySelectorAll("[data-act]").forEach(b => b.onclick = () => {
-      const a = b.dataset.act, i = +b.dataset.i, id = b.dataset.id;
-      if (a === "en") { list[i].enabled = b.checked; window.renderAiSettingsUI(st); }
-      else if (a === "fr") { list[i].onlyFree = b.checked; if (list[i].apiKey) window.AiCore.fetchModels(st, list[i].id); }
-      else if (a === "up" && i > 0) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; window.renderAiSettingsUI(st); }
-      else if (a === "dn" && i < list.length - 1) { [list[i + 1], list[i]] = [list[i], list[i + 1]]; window.renderAiSettingsUI(st); }
-      else if (a === "man") {
-        if (b.dataset.s === "primary") list[i].manualPrimary = !list[i].manualPrimary;
-        else list[i].manualFallback = !list[i].manualFallback;
-        window.renderAiSettingsUI(st);
-      }
-      else if (a === "ld") window.AiCore.fetchModels(st, id);
-      else if (a === "ts") window.AiCore.testProvider(st, id);
+
+    box.querySelectorAll(".ai-model-sel, .ai-model-inp").forEach(el => {
+      el.addEventListener(el.tagName === "SELECT" ? "change" : "input", e => {
+        const i = Number(e.target.dataset.idx);
+        if (e.target.dataset.slot === "primary") providers[i].primaryModel = e.target.value.trim();
+        else providers[i].fallbackModel = e.target.value.trim();
+        if (typeof window.saveGame === "function") window.saveGame();
+      });
+    });
+
+    box.querySelectorAll("[data-ai-act]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const act = btn.dataset.aiAct;
+        const i = Number(btn.dataset.idx);
+        const id = btn.dataset.id;
+
+        if (act === "enable") {
+          providers[i].enabled = btn.checked;
+          if (typeof window.saveGame === "function") window.saveGame();
+          window.renderAiSettingsUI(st);
+        } else if (act === "up" && i > 0) {
+          [providers[i - 1], providers[i]] = [providers[i], providers[i - 1]];
+          if (typeof window.saveGame === "function") window.saveGame();
+          window.renderAiSettingsUI(st);
+        } else if (act === "down" && i < providers.length - 1) {
+          [providers[i + 1], providers[i]] = [providers[i], providers[i + 1]];
+          if (typeof window.saveGame === "function") window.saveGame();
+          window.renderAiSettingsUI(st);
+        } else if (act === "manual") {
+          if (btn.dataset.slot === "primary") providers[i].manualPrimary = !providers[i].manualPrimary;
+          else providers[i].manualFallback = !providers[i].manualFallback;
+          window.renderAiSettingsUI(st);
+        } else if (act === "free") {
+          providers[i].onlyFree = btn.checked;
+          if (typeof window.saveGame === "function") window.saveGame();
+          if (providers[i].apiKey && typeof window.fetchModelsForProvider === "function") {
+            const stEl = document.getElementById(`aiStatus_${providers[i].id}`);
+            if (stEl) stEl.innerHTML = `<span class="ai-badge-warn">⏳ Обновление...</span>`;
+            try {
+              const cnt = await window.fetchModelsForProvider(st, providers[i].id);
+              window.renderAiSettingsUI(st);
+              const fresh = document.getElementById(`aiStatus_${providers[i].id}`);
+              if (fresh) fresh.innerHTML = `<span class="ai-badge-ok">✓ Загружено: ${cnt}</span>`;
+            } catch (err) {
+              if (stEl) stEl.innerHTML = `<span class="ai-badge-warn">✕ ${escAttr(err.message)}</span>`;
+            }
+          }
+        } else if (act === "fetch") {
+          const stEl = document.getElementById(`aiStatus_${id}`);
+          if (stEl) stEl.innerHTML = `<span class="ai-badge-warn">⏳ Загрузка моделей...</span>`;
+          try {
+            const cnt = await window.fetchModelsForProvider(st, id);
+            window.renderAiSettingsUI(st);
+            const fresh = document.getElementById(`aiStatus_${id}`);
+            if (fresh) fresh.innerHTML = `<span class="ai-badge-ok">✓ Загружено моделей: ${cnt}</span>`;
+          } catch (err) {
+            if (stEl) stEl.innerHTML = `<span class="ai-badge-warn">✕ ${escAttr(err.message)}</span>`;
+          }
+        } else if (act === "test") {
+          const prov = providers.find(p => p.id === id);
+          if (prov) await handleTestProvider(st, prov);
+        }
+      });
     });
   };
 })();
