@@ -30,7 +30,7 @@
   function loadCoopPrefs() {
     coop.playerId = getOrCreateDeviceId();
     coop.playerName = localStorage.getItem("godsim_player_name") || ("Бог-" + coop.playerId.slice(4, 8).toUpperCase());
-    coop.firebaseUrl = localStorage.getItem("godsim_firebase_url") || "";
+    coop.firebaseUrl = localStorage.getItem("godsim_firebase_url") || "https://chronicles-gaze-default-rtdb.europe-west1.firebasedatabase.app/";
   }
 
   function saveCoopPrefs() {
