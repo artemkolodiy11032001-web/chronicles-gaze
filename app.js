@@ -325,7 +325,25 @@ function extractJsonObject(rawText) {
 }
 
 async function generateOnlineTurn(hero, playerText, mode) {
-  const btn = document.getElementById("sendBtn"); btn.textContent = "..."; btn.disabled = true;
+  const btn = document.getElementById("sendBtn");
+  const turnBtn = document.querySelector(".turn-btn");
+  const skipBtn = document.querySelector(".skip-btn");
+  btn.textContent = "⏳";
+  btn.disabled = true;
+  if (turnBtn) turnBtn.disabled = true;
+  if (skipBtn) skipBtn.disabled = true;
+
+  const feed = document.getElementById("storyFeed");
+  let waitEl = null;
+  if (feed) {
+    waitEl = document.createElement("div");
+    waitEl.className = "msg system";
+    waitEl.style.cssText = "border-color: var(--gold-dim); color: var(--gold);";
+    waitEl.textContent = "⏳ Взор вглядывается в судьбу... (ожидание ответа ИИ)";
+    feed.appendChild(waitEl);
+    feed.scrollTop = feed.scrollHeight;
+  }
+
   const recentHistory = hero.logs.slice(-6).map(l => l.text).join("\n");
   const mapContext = getNearbyContext(hero);
 
@@ -343,6 +361,8 @@ async function generateOnlineTurn(hero, playerText, mode) {
   const userPrompt = playerText || "Наблюдение без вмешательства.";
   const result = await window.executeCascadeAiTurn(state, sys, userPrompt);
 
+  if (waitEl) waitEl.remove();
+
   if (result.ok) {
     try {
       applyAiJson(hero, result.rawText, result.modelMeta || null);
@@ -357,6 +377,8 @@ async function generateOnlineTurn(hero, playerText, mode) {
 
   btn.textContent = "Послать";
   btn.disabled = false;
+  if (turnBtn) turnBtn.disabled = false;
+  if (skipBtn) skipBtn.disabled = false;
   saveGame();
 }
 
