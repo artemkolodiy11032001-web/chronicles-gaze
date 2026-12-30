@@ -121,28 +121,8 @@
   </div>
   <div id="mapView" class="view">
     <div class="map-container">
-      <svg id="worldMap" viewBox="0 0 400 400">
-        <defs>
-          <radialGradient id="fogGrad">
-            <stop offset="65%" stop-color="#ffffff" stop-opacity="1"/>
-            <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
-          </radialGradient>
-          <mask id="fogMask">
-            <rect width="400" height="400" fill="black"/>
-            <g id="revealedCircles"></g>
-          </mask>
-        </defs>
-        <rect width="400" height="400" fill="#171410"/>
-        <text x="200" y="200" text-anchor="middle" fill="#3a3228" font-size="12">Неизведанные земли (Туман войны)</text>
-        <g mask="url(#fogMask)">
-          <rect width="400" height="400" fill="#cbb692"/>
-          <path d="M 30 60 Q 150 20 260 80 T 370 220 Q 320 360 180 370 T 40 240 Z" fill="#dfd0b4" stroke="#a69170" stroke-width="2"/>
-          <g id="mapRoutes"></g>
-          <g id="mapLocations"></g>
-          <g id="mapHeroes"></g>
-        </g>
-      </svg>
-      <div class="map-legend" id="mapLegend">Открыто мест: 1. Новые земли проявляются из сюжета.</div>
+      <svg id="worldMap" viewBox="1800 1800 400 400"></svg>
+      <div class="map-legend" id="mapLegend">Загрузка карты...</div>
     </div>
   </div>
   <div id="heroView" class="view"><div class="sheet" id="heroSheet"></div></div>
@@ -156,7 +136,7 @@
 <div id="skipModal" class="modal">
   <div class="modal-content">
     <h3>Перемотка времени</h3>
-    <p style="font-size:12px; color:var(--text-muted);">Временные лагеря исчезнут. При прыжке на десятилетия герои состарятся и передадут нить преемникам.</p>
+    <p style="font-size:12px; color:var(--text-muted);">Временные лагеря исчезнут. При прыжке на десятилетия герои состарятся, границы государств перекроятся, а нить перейдет преемникам.</p>
     <select id="skipAmount">
       <option value="24">1 день (+24 часа)</option>
       <option value="168">1 неделя (+7 дней)</option>
@@ -214,6 +194,7 @@
   </div>
 </div>
 
+<script src="map.js"></script>
 <script>
 const DEFAULT_WORLD = {
   year: 1, day: 1, hourOfDay: 6, eraName: "Эпоха Рассвета",
@@ -222,7 +203,7 @@ const DEFAULT_WORLD = {
     id: "h1", name: "Вейн", age: 24, archetype: "Осторожный следопыт",
     coreTraits: ["Осторожный", "Верный слову", "Недоверчивый"],
     goal: "Найти пропавший караван в Черном лесу",
-    locationId: "loc1", minutesSpentInTurn: 0,
+    locationId: "loc1", travel: null, minutesSpentInTurn: 0,
     stats: { power: 11, agility: 15, mind: 12, will: 10 },
     plasticity: 100, isProphet: false,
     inventory: ["Охотничий лук", "Фляга воды", "Кремень", "Карта троп"],
@@ -231,8 +212,10 @@ const DEFAULT_WORLD = {
     ],
     logs: [{ type: "world", time: "06:00", text: "Утренний туман стелется над трактиром «Сломанный щит». Вейн проверяет тетиву лука, поглядывая на трактирщика Бориса, который нервно протирает стойку." }]
   }],
-  locations: [{ id: "loc1", name: "Трактир «Сломанный щит»", type: "settlement", x: 180, y: 190, temporary: false, isRumor: false }],
-  routes: []
+  locations: [{ id: "loc1", name: "Трактир «Сломанный щит»", type: "plains", biome: "plains", x: 2000, y: 2000, temporary: false, isRumor: false, migrated: true }],
+  routes: [],
+  continents: [],
+  factions: null
 };
 
 const state = Object.assign({
@@ -246,7 +229,8 @@ function cloneWorldSnapshot() {
   return JSON.stringify({
     year: state.year, day: state.day, hourOfDay: state.hourOfDay, eraName: state.eraName,
     activeHeroId: state.activeHeroId, actionMode: state.actionMode,
-    heroes: state.heroes, locations: state.locations, routes: state.routes
+    heroes: state.heroes, locations: state.locations, routes: state.routes,
+    continents: state.continents, factions: state.factions
   });
 }
 
@@ -290,7 +274,7 @@ function renderThreads() {
     const div = document.createElement("div");
     div.className = `thread-card ${h.id === state.activeHeroId ? "selected" : ""} ${h.minutesSpentInTurn >= 360 ? "exhausted" : ""}`;
     div.onclick = () => { state.activeHeroId = h.id; renderAll(); };
-    div.innerHTML = `<div class="thread-name">${h.isProphet ? "👑 " : ""}${h.name}</div><div class="thread-meta"><span>${h.archetype.split(" ")[0]}</span><span class="time-pill">${hrs}:${mins} / 6:00</span></div>`;
+    div.innerHTML = `<div class="thread-name">${h.isProphet ? "👑 " : ""}${h.name}</div><div class="thread-meta"><span>${h.travel ? "🧭 В пути" : h.archetype.split(" ")[0]}</span><span class="time-pill">${hrs}:${mins} / 6:00</span></div>`;
     bar.appendChild(div);
   });
 }
@@ -328,39 +312,26 @@ function renderStory() {
 }
 
 function renderMap() {
-  const maskGroup = document.getElementById("revealedCircles");
-  const locGroup = document.getElementById("mapLocations");
-  const routeGroup = document.getElementById("mapRoutes");
-  const heroGroup = document.getElementById("mapHeroes");
-  maskGroup.innerHTML = ""; locGroup.innerHTML = ""; routeGroup.innerHTML = ""; heroGroup.innerHTML = "";
-
-  state.locations.forEach(loc => {
-    maskGroup.innerHTML += `<circle cx="${loc.x}" cy="${loc.y}" r="${loc.isRumor ? 38 : 78}" fill="url(#fogGrad)"/>`;
-  });
-  state.routes.forEach(rt => {
-    const f = state.locations.find(l => l.id === rt.from), t = state.locations.find(l => l.id === rt.to);
-    if (f && t) routeGroup.innerHTML += `<line x1="${f.x}" y1="${f.y}" x2="${t.x}" y2="${t.y}" stroke="#5c4930" stroke-width="2" ${t.isRumor ? 'stroke-dasharray="4,4"' : ''}/>`;
-  });
-  state.locations.forEach(loc => {
-    const col = loc.isRumor ? "#6e5d47" : (loc.temporary ? "#a83228" : "#2e2418");
-    locGroup.innerHTML += `<circle cx="${loc.x}" cy="${loc.y}" r="6" fill="${col}" stroke="#fff" stroke-width="1"/><text x="${loc.x}" y="${loc.y - 10}" text-anchor="middle" fill="#1e1710" font-size="10" font-weight="bold">${loc.name}${loc.isRumor ? " (?)" : ""}</text>`;
-  });
-  state.heroes.forEach((h, idx) => {
-    const loc = state.locations.find(l => l.id === h.locationId) || state.locations[0];
-    const off = idx * 12;
-    heroGroup.innerHTML += `<circle cx="${loc.x + off}" cy="${loc.y + 10}" r="5" fill="#d4af37" stroke="#000" stroke-width="1"/><text x="${loc.x + off}" y="${loc.y + 22}" text-anchor="middle" fill="#8a5a00" font-size="9" font-weight="bold">${h.name}</text>`;
-  });
-  document.getElementById("mapLegend").textContent = `Открыто мест: ${state.locations.length}. Временные следы исчезают при перемотке.`;
+  if (typeof window.renderEnhancedMap === "function") {
+    window.renderEnhancedMap(state);
+  }
 }
 
 function renderHeroSheet() {
   const h = getActiveHero();
+  const loc = state.locations.find(l => l.id === h.locationId) || state.locations[0];
+  let locText = loc ? loc.name : "Неизвестно";
+  if (h.travel && h.travel.toId) {
+    const dest = state.locations.find(l => l.id === h.travel.toId);
+    if (dest) locText += ` → 🧭 в пути к «${dest.name}» (${h.travel.spentHours}/${h.travel.totalHours} ч.)`;
+  }
   const showPlast = state.willMode !== "absolute" && !(state.willMode === "prophet" && h.isProphet);
   document.getElementById("heroSheet").innerHTML = `
     <div class="card-box">
       <h3 style="color:var(--gold);">${h.name}, ${h.age} лет</h3>
       <div style="font-size:12px; color:var(--text-muted);">${h.archetype} ${h.isProphet ? "• 👑 Пророк" : ""}</div>
-      <div style="margin-top:8px; font-size:12px;"><strong>Цель:</strong> ${h.goal}</div>
+      <div style="margin-top:6px; font-size:12px;"><strong>Где:</strong> ${locText}</div>
+      <div style="margin-top:4px; font-size:12px;"><strong>Цель:</strong> ${h.goal}</div>
       <div style="margin-top:6px;">${h.coreTraits.map(t => `<span class="tag">${t}</span>`).join("")}</div>
       <div class="stats-grid">
         <div class="stat-cell"><div class="stat-val">${h.stats.power}</div><div class="stat-lbl">Мощь</div></div>
@@ -388,12 +359,61 @@ function bindNewThread(npcIdx) {
   state.heroes.push({
     id: newId, name: npc.name, age: 30, archetype: npc.archetype,
     coreTraits: npc.traits || ["Хитрый"], goal: "Нажить богатство и выжить",
-    locationId: hero.locationId, minutesSpentInTurn: hero.minutesSpentInTurn,
+    locationId: hero.locationId, travel: null, minutesSpentInTurn: hero.minutesSpentInTurn,
     stats: npc.stats || { power: 10, agility: 10, mind: 11, will: 10 },
     plasticity: 100, isProphet: false, inventory: ["Кошель монет", "Связка ключей"], encounteredInScene: [],
     logs: [{ type: "system", text: `Нить Взора привязана к: ${npc.name}.` }, { type: "world", time: formatHeroClock(hero), text: `${npc.name} оценивающе смотрит на ${hero.name}.` }]
   });
   hero.encounteredInScene.splice(npcIdx, 1); state.activeHeroId = newId; saveGame(); renderAll();
+}
+
+function getNearbyContext(hero) {
+  const cur = state.locations.find(l => l.id === hero.locationId) || state.locations[0];
+  const others = state.locations.filter(l => l.id !== cur.id).map(l => {
+    const dx = l.x - cur.x, dy = l.y - cur.y;
+    const hrs = Math.max(2, Math.round(Math.hypot(dx, dy) / 22));
+    const dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "восток" : "запад") : (dy > 0 ? "юг" : "север");
+    return `${l.name} (${dir}, ~${hrs} ч. пути${l.isRumor ? ", слух" : ""})`;
+  });
+  let travelNote = "";
+  if (hero.travel && hero.travel.toId) {
+    const dest = state.locations.find(l => l.id === hero.travel.toId);
+    if (dest) travelNote = `Герой сейчас в пути к «${dest.name}» (пройдено ${hero.travel.spentHours} из ${hero.travel.totalHours} ч.).`;
+  }
+  return `Текущая точка: ${cur.name}. ${travelNote} Известные ориентиры: ${others.length ? others.join("; ") : "пока только окрестности"}.`;
+}
+
+function advanceHeroTravel(hero, destName, travelHours) {
+  if (!destName) return;
+  let dest = state.locations.find(l => l.name.toLowerCase() === destName.toLowerCase());
+  if (!dest) {
+    dest = discoverNewLocation(hero, destName, "plains", false, false);
+    if (!dest) return;
+  }
+  const cur = state.locations.find(l => l.id === hero.locationId) || state.locations[0];
+  if (cur.id === dest.id) {
+    hero.travel = null;
+    return;
+  }
+  if (!state.routes.some(r => (r.from === cur.id && r.to === dest.id) || (r.from === dest.id && r.to === cur.id))) {
+    state.routes.push({ from: cur.id, to: dest.id });
+  }
+  const distHours = Math.max(2, Math.round(Math.hypot(dest.x - cur.x, dest.y - cur.y) / 22));
+  const step = Math.max(1, travelHours || 2);
+
+  if (!hero.travel || hero.travel.toId !== dest.id) {
+    hero.travel = { toId: dest.id, spentHours: 0, totalHours: distHours };
+  }
+  hero.travel.spentHours += step;
+
+  if (hero.travel.spentHours >= hero.travel.totalHours) {
+    hero.locationId = dest.id;
+    dest.isRumor = false;
+    hero.travel = null;
+    hero.logs.push({ type: "system", text: `🧭 ${hero.name} достиг цели: ${dest.name}!` });
+  } else {
+    hero.logs.push({ type: "system", text: `🧭 В пути к «${dest.name}»: пройдено ${hero.travel.spentHours} из ${hero.travel.totalHours} ч.` });
+  }
 }
 
 async function handlePlayerAction() {
@@ -437,13 +457,13 @@ function generateOfflineTurn(hero, playerText, mode) {
     hero.logs.push({ type: "world", text: `Окружающие косятся на замершего ${hero.name}. Время идет, разговор вокруг продолжается.` });
   } else if (lower.includes("идти") || lower.includes("лес") || lower.includes("север")) {
     timeSpent = 180;
-    discoverNewLocation(hero, "Черный лес", "wild", false, false);
-    discoverNewLocation(hero, "Лагерь бандитов", "camp", false, true);
+    discoverNewLocation(hero, "Черный лес", "forest", false, false);
+    discoverNewLocation(hero, "Лагерь бандитов", "forest", false, true);
     hero.logs.push({ type: "world", text: `${hero.name} уходит в чащу (3 часа пути). Открыта новая область и временный лагерь бандитов!` });
     hero.encounteredInScene.push({ name: "Разбойник Клык", archetype: "Дерзкий грабитель", stats: { power: 13, agility: 12, mind: 8, will: 9 }, traits: ["Жестокий"] });
   } else {
     timeSpent = 25;
-    discoverNewLocation(hero, "Порт Аркадия", "city", true, false);
+    discoverNewLocation(hero, "Порт Аркадия", "coast", true, false);
     hero.logs.push({ type: "world", text: `${hero.name} прислушивается к разговорам. Всплывает слух о богатом Порте Аркадия на севере (на карте появилась отметка слуха).` });
   }
   hero.minutesSpentInTurn = Math.min(360, hero.minutesSpentInTurn + timeSpent);
@@ -462,19 +482,22 @@ function extractJsonObject(rawText) {
 
 async function generateOnlineTurn(hero, playerText, mode) {
   const btn = document.getElementById("sendBtn"); btn.textContent = "..."; btn.disabled = true;
-  const loc = state.locations.find(l => l.id === hero.locationId) || state.locations[0];
   const recentHistory = hero.logs.slice(-6).map(l => l.text).join("\n");
+  const mapContext = getNearbyContext(hero);
 
   const sys = `Ты — движок текстового симулятора бога. Игрок НЕ находится в мире физически — он бестелесный Голос в разуме героя (или тайная сила, внушающая мысли).
-Герой: ${hero.name} (${hero.archetype}, черты: ${hero.coreTraits.join(", ")}). Локация: ${loc.name}.
+Герой: ${hero.name} (${hero.archetype}, черты: ${hero.coreTraits.join(", ")}).
+Карта и маршрут: ${mapContext}
 Недавние события в сцене:\n${recentHistory}\n
 Режим вмешательства: ${mode}
 - Если dialog: игрок обратился к герою мысленно. Герой слышит голос ВНУТРИ СВОЕЙ ГОЛОВЫ. В поле "hero_thought" напиши его внутренний ответ (про себя, без кавычек диалога вслух), а в "scene_text" — что происходит вокруг в мире, пока он думает (окружающие не слышат Голос).
 - Если whisper: игрок незаметно подкинул герою мысль/импульс. Герой считает эту мысль СВОЕЙ собственной и действует. Поле "hero_thought" оставь пустым "".
 - Если observe: герой действует сам по своему характеру. Поле "hero_thought" оставь пустым "".
 
+Правила перемещения: герой НЕ перемещается мгновенно по приказу, если его не убедили или не заставили в сюжете. Если герой решил отправиться в путь (к известной точке или в новую область), заполни "travel_to" названием цели и "travel_hours" (сколько часов он прошел за этот ход, от 1 до 5). Если открыта новая локация/слух, заполни "new_location" и ее "biome" (plains, forest, mountains, desert, swamp, coast).
+
 Ответь СТРОГО валидным JSON без markdown:
-{"hero_thought":"мысли героя в ответ игроку или пусто","scene_text":"описание действий героя и мира вокруг (2-3 предложения на русском)","minutes_spent":10,"dissonance_damage":0,"new_location":{"name":"","is_rumor":true,"temporary":false},"new_npc":{"name":"","archetype":""}}`;
+{"hero_thought":"мысли героя в ответ игроку или пусто","scene_text":"описание действий героя и мира вокруг (2-3 предложения на русском)","minutes_spent":15,"dissonance_damage":0,"travel_to":"","travel_hours":0,"new_location":{"name":"","biome":"plains","is_rumor":true,"temporary":false},"new_npc":{"name":"","archetype":""}}`;
 
   const userPrompt = playerText || "Наблюдение без вмешательства.";
   let success = false;
@@ -576,7 +599,9 @@ function applyAiJson(hero, rawText) {
     hero.logs.push({ type: "hero-thought", text: `💭 ${hero.name}: «${p.hero_thought}»` });
   }
   hero.logs.push({ type: "world", text: p.scene_text });
-  hero.minutesSpentInTurn = Math.min(360, hero.minutesSpentInTurn + (p.minutes_spent || 15));
+  const spent = Math.max(p.minutes_spent || 15, (p.travel_hours || 0) * 60);
+  hero.minutesSpentInTurn = Math.min(360, hero.minutesSpentInTurn + spent);
+
   if (p.dissonance_damage > 0 && state.willMode !== "absolute" && !(state.willMode === "prophet" && hero.isProphet)) {
     hero.plasticity = Math.max(0, hero.plasticity - p.dissonance_damage);
     hero.logs.push({ type: "system", text: `Диссонанс! Устойчивость старого «Я»: ${hero.plasticity}%.` });
@@ -585,24 +610,40 @@ function applyAiJson(hero, rawText) {
       hero.logs.push({ type: "system", text: `⚡ ПЕРЕКОВКА ЛИЧНОСТИ! Характер ${hero.name} полностью изменился!` });
     }
   }
-  if (p.new_location && p.new_location.name) discoverNewLocation(hero, p.new_location.name, "city", p.new_location.is_rumor, p.new_location.temporary);
+  if (p.new_location && p.new_location.name) {
+    discoverNewLocation(hero, p.new_location.name, p.new_location.biome || "plains", p.new_location.is_rumor, p.new_location.temporary);
+  }
+  if (p.travel_to && p.travel_to.trim()) {
+    advanceHeroTravel(hero, p.travel_to.trim(), p.travel_hours || 2);
+  }
   if (p.new_npc && p.new_npc.name) hero.encounteredInScene.push({ name: p.new_npc.name, archetype: p.new_npc.archetype || "Путник" });
 }
 
-function discoverNewLocation(hero, name, type, isRumor, temporary) {
-  if (state.locations.some(l => l.name === name)) return;
+function discoverNewLocation(hero, name, biome, isRumor, temporary) {
+  if (typeof window.discoverEnhancedLocation === "function") {
+    return window.discoverEnhancedLocation(state, hero, name, biome, isRumor, temporary);
+  }
+  if (state.locations.some(l => l.name === name)) return null;
   const base = state.locations.find(l => l.id === hero.locationId) || state.locations[0];
-  const ang = Math.random() * Math.PI * 2, dist = 55 + Math.random() * 40, newId = "loc" + (state.locations.length + 1);
-  state.locations.push({ id: newId, name, type, x: Math.max(40, Math.min(360, Math.round(base.x + Math.cos(ang) * dist))), y: Math.max(40, Math.min(360, Math.round(base.y + Math.sin(ang) * dist))), isRumor, temporary });
+  const ang = Math.random() * Math.PI * 2, dist = 90 + Math.random() * 50, newId = "loc" + (state.locations.length + 1);
+  const loc = { id: newId, name, type: biome || "plains", biome: biome || "plains", x: Math.round(base.x + Math.cos(ang) * dist), y: Math.round(base.y + Math.sin(ang) * dist), isRumor, temporary, migrated: true };
+  state.locations.push(loc);
   state.routes.push({ from: base.id, to: newId });
   if (!isRumor) hero.locationId = newId;
+  return loc;
 }
 
 function endSixHourTurn() {
   pushUndo();
   advanceWorldHours(6);
   state.heroes.forEach(h => {
-    if (h.minutesSpentInTurn < 360) h.logs.push({ type: "system", text: `[Фон]: ${h.name} провел остаток времени в дороге.` });
+    const remMins = Math.max(0, 360 - h.minutesSpentInTurn);
+    if (h.travel && h.travel.toId && remMins >= 60) {
+      const dest = state.locations.find(l => l.id === h.travel.toId);
+      if (dest) advanceHeroTravel(h, dest.name, Math.floor(remMins / 60));
+    } else if (h.minutesSpentInTurn < 360) {
+      h.logs.push({ type: "system", text: `[Фон]: ${h.name} провел остаток времени на месте.` });
+    }
     h.minutesSpentInTurn = 0;
   });
   saveGame(); renderAll();
@@ -615,7 +656,8 @@ function executeTimeSkip() {
   const yrs = Math.floor(hours / 8760); advanceWorldHours(hours);
   if (yrs >= 30) {
     state.eraName = yrs >= 100 ? "Эпоха Новых Империй" : "Эпоха Перемен";
-    state.heroes.forEach(h => { const old = h.name; h.name = old + " II"; h.age = 22; h.minutesSpentInTurn = 0; h.logs = [{ type: "system", text: `Прошло ${yrs} лет. ${old} ушел в легенды, нить перешла к наследнику.` }]; });
+    if (typeof window.shiftBordersOnEraChange === "function") window.shiftBordersOnEraChange(state);
+    state.heroes.forEach(h => { const old = h.name; h.name = old + " II"; h.age = 22; h.travel = null; h.minutesSpentInTurn = 0; h.logs = [{ type: "system", text: `Прошло ${yrs} лет. Границы государств изменились. ${old} ушел в легенды, нить перешла к наследнику.` }]; });
   } else {
     state.heroes.forEach(h => { h.age += yrs; h.minutesSpentInTurn = 0; h.logs.push({ type: "system", text: `Перемотка завершена. Временные следы исчезли с карты.` }); });
   }
