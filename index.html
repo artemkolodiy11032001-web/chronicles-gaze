@@ -64,7 +64,7 @@
   .tag { display: inline-block; background: var(--panel-light); border: 1px solid var(--border); padding: 3px 8px; border-radius: 6px; font-size: 11px; margin: 3px 3px 0 0; }
   .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 100; align-items: center; justify-content: center; padding: 16px; }
   .modal.open { display: flex; }
-  .modal-content { background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 12px; padding: 16px; width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 12px; }
+  .modal-content { background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 12px; padding: 16px; width: 100%; max-width: 400px; max-height: 90dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
   .modal h3 { color: var(--gold); font-size: 16px; }
   .modal label { font-size: 12px; color: var(--text-muted); display: block; margin-bottom: 4px; }
   .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
@@ -165,16 +165,20 @@
       </select>
     </div>
     <div>
-      <label>API-ключ Google AI Studio:</label>
+      <label>1. Ключ Google AI Studio (Основной):</label>
       <input type="password" id="apiKeyInput" placeholder="AQ... или AIza...">
     </div>
     <div>
-      <label>Модель ИИ (Google):</label>
+      <label>Модель Google:</label>
       <input type="text" id="modelInput" value="gemini-3.8-flash">
     </div>
     <div>
-      <label>Запасной ключ (Groq gsk_... или OpenRouter sk-or-...):</label>
-      <input type="password" id="backupKeyInput" placeholder="gsk_... или sk-or-v1-...">
+      <label>2. Ключ Groq (Резерв #1 — быстрый):</label>
+      <input type="password" id="groqKeyInput" placeholder="gsk_...">
+    </div>
+    <div>
+      <label>3. Ключ OpenRouter (Резерв #2 — ролевые модели):</label>
+      <input type="password" id="openrouterKeyInput" placeholder="sk-or-v1-...">
     </div>
     <div class="modal-actions">
       <button class="send-btn" style="padding:8px 14px;" onclick="saveSettings(); closeModal('settingsModal');">Готово</button>
@@ -184,7 +188,7 @@
 <script>
 const state = {
   year: 1, day: 1, hourOfDay: 6, eraName: "Эпоха Рассвета",
-  willMode: "reforge", apiKey: "", backupKey: "", model: "gemini-3.8-flash",
+  willMode: "reforge", apiKey: "", groqKey: "", openrouterKey: "", model: "gemini-3.8-flash",
   activeHeroId: "h1", actionMode: "dialog",
   heroes: [{
     id: "h1", name: "Вейн", age: 24, archetype: "Осторожный следопыт",
@@ -203,13 +207,17 @@ const state = {
   routes: []
 };
 
+function hasAnyKey() {
+  return Boolean(state.apiKey || state.groqKey || state.openrouterKey);
+}
+
 function renderAll() { renderHeader(); renderThreads(); renderStory(); renderMap(); renderHeroSheet(); }
 
 function renderHeader() {
   const periods = { 6: "Утро", 12: "День", 18: "Вечер", 0: "Ночь" };
   const hStr = String(state.hourOfDay).padStart(2, '0') + ":00";
   document.getElementById("worldTimeDisplay").textContent = `Год ${state.year}, День ${state.day} • ${periods[state.hourOfDay] || "День"} (${hStr})`;
-  document.getElementById("worldEraDisplay").textContent = `${state.eraName} • ${(state.apiKey || state.backupKey) ? "Онлайн-ИИ подключен" : "Офлайн-песочница"}`;
+  document.getElementById("worldEraDisplay").textContent = `${state.eraName} • ${hasAnyKey() ? "Онлайн-ИИ подключен" : "Офлайн-песочница"}`;
 }
 
 function renderThreads() {
@@ -337,7 +345,7 @@ async function handlePlayerAction() {
   else if (state.actionMode === "whisper") hero.logs.push({ type: "god", time: clk, text: `[Внушение]: ${text}` });
 
   renderAll();
-  if (state.apiKey || state.backupKey) await generateOnlineTurn(hero, text, state.actionMode);
+  if (hasAnyKey()) await generateOnlineTurn(hero, text, state.actionMode);
   else generateOfflineTurn(hero, text, state.actionMode);
   renderAll();
 }
@@ -396,6 +404,7 @@ async function generateOnlineTurn(hero, playerText, mode) {
   let success = false;
   let errorsLog = [];
 
+  // 1. Попытка через Google AI Studio
   if (state.apiKey) {
     for (const modelName of modelsQueue) {
       try {
@@ -417,32 +426,64 @@ async function generateOnlineTurn(hero, playerText, mode) {
         success = true;
         break;
       } catch (e) {
-        errorsLog.push("[" + modelName + "]: " + e.message);
+        errorsLog.push("[Google/" + modelName + "]: " + e.message);
       }
     }
   }
 
-  if (!success && state.backupKey) {
-    try {
-      const isGroq = state.backupKey.startsWith("gsk_");
-      const bUrl = isGroq ? "https://api.groq.com/openai/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions";
-      const bModel = isGroq ? "llama-3.3-70b-versatile" : "deepseek/deepseek-chat-v3-0324:free";
-      const bRes = await fetch(bUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + state.backupKey },
-        signal: AbortSignal.timeout(12000),
-        body: JSON.stringify({
-          model: bModel,
-          messages: [{ role: "system", content: sys }, { role: "user", content: playerText || "Наблюдение без вмешательства." }],
-          response_format: { type: "json_object" }
-        })
-      });
-      const bData = await bRes.json();
-      if (bData.error) throw new Error(bData.error.message);
-      applyAiJson(hero, bData.choices[0].message.content);
-      success = true;
-    } catch (e) {
-      errorsLog.push("[Backup]: " + e.message);
+  // 2. Попытка через Groq
+  if (!success && state.groqKey) {
+    const groqModels = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
+    for (const gModel of groqModels) {
+      try {
+        const gRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + state.groqKey },
+          signal: AbortSignal.timeout(12000),
+          body: JSON.stringify({
+            model: gModel,
+            messages: [{ role: "system", content: sys }, { role: "user", content: playerText || "Наблюдение без вмешательства." }],
+            response_format: { type: "json_object" }
+          })
+        });
+        const gData = await gRes.json();
+        if (gData.error) throw new Error(gData.error.message);
+        applyAiJson(hero, gData.choices[0].message.content);
+        success = true;
+        break;
+      } catch (e) {
+        errorsLog.push("[Groq/" + gModel + "]: " + e.message);
+      }
+    }
+  }
+
+  // 3. Попытка через OpenRouter
+  if (!success && state.openrouterKey) {
+    const orModels = ["deepseek/deepseek-chat-v3-0324:free", "meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen-2.5-72b-instruct:free"];
+    for (const orModel of orModels) {
+      try {
+        const orRes = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + state.openrouterKey,
+            "HTTP-Referer": "https://artemkolodiy11032001-web.github.io/chronicles-gaze/",
+            "X-Title": "Chronicles of the Gaze"
+          },
+          signal: AbortSignal.timeout(15000),
+          body: JSON.stringify({
+            model: orModel,
+            messages: [{ role: "system", content: sys }, { role: "user", content: playerText || "Наблюдение без вмешательства." }]
+          })
+        });
+        const orData = await orRes.json();
+        if (orData.error) throw new Error(orData.error.message);
+        applyAiJson(hero, orData.choices[0].message.content);
+        success = true;
+        break;
+      } catch (e) {
+        errorsLog.push("[OpenRouter/" + orModel + "]: " + e.message);
+      }
     }
   }
 
@@ -456,8 +497,13 @@ async function generateOnlineTurn(hero, playerText, mode) {
 }
 
 function applyAiJson(hero, rawText) {
-  const raw = rawText.replace(/```json|```/g, "").trim();
-  const p = JSON.parse(raw);
+  let clean = rawText.replace(/```json|```/g, "").trim();
+  const firstBrace = clean.indexOf("{");
+  const lastBrace = clean.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace !== -1) {
+    clean = clean.slice(firstBrace, lastBrace + 1);
+  }
+  const p = JSON.parse(clean);
 
   if (p.hero_thought && p.hero_thought.trim()) {
     hero.logs.push({ type: "hero-thought", text: `💭 ${hero.name}: «${p.hero_thought}»` });
@@ -531,7 +577,8 @@ function closeModal(id) { document.getElementById(id).classList.remove("open"); 
 function saveSettings() {
   state.willMode = document.getElementById("willModeSelect").value;
   state.apiKey = document.getElementById("apiKeyInput").value.trim();
-  state.backupKey = document.getElementById("backupKeyInput").value.trim();
+  state.groqKey = document.getElementById("groqKeyInput").value.trim();
+  state.openrouterKey = document.getElementById("openrouterKeyInput").value.trim();
   state.model = document.getElementById("modelInput").value.trim() || "gemini-3.8-flash";
   saveGame(); renderAll();
 }
@@ -547,19 +594,23 @@ function loadGame() {
       Object.assign(state, JSON.parse(saved));
       document.getElementById("willModeSelect").value = state.willMode || "reforge";
       document.getElementById("apiKeyInput").value = state.apiKey || "";
-      document.getElementById("backupKeyInput").value = state.backupKey || "";
+      document.getElementById("groqKeyInput").value = state.groqKey || "";
+      document.getElementById("openrouterKeyInput").value = state.openrouterKey || "";
       document.getElementById("modelInput").value = state.model || "gemini-3.8-flash";
     }
   } catch (e) {}
 }
 
 function resetWorld() {
-  if (confirm("Удалить текущий мир и начать заново? (API-ключ сохранится)")) {
-    const savedKey = state.apiKey;
-    const savedBackup = state.backupKey;
-    const savedModel = state.model;
+  if (confirm("Удалить текущий мир и начать заново? (API-ключи сохранятся)")) {
+    const savedKeys = {
+      apiKey: state.apiKey,
+      groqKey: state.groqKey,
+      openrouterKey: state.openrouterKey,
+      model: state.model
+    };
     localStorage.removeItem("godsim_save_v1");
-    localStorage.setItem("godsim_save_v1", JSON.stringify({ apiKey: savedKey, backupKey: savedBackup, model: savedModel }));
+    localStorage.setItem("godsim_save_v1", JSON.stringify(savedKeys));
     location.reload();
   }
 }
