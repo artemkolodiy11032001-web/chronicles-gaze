@@ -177,9 +177,8 @@
       const res = await fetch(url, {
         method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(14000),
         body: JSON.stringify({
-          contents: [{ parts: [{ text: sysPrompt + "
+          contents: [{ parts: [{ text: sysPrompt + "\n\nВмешательство игрока: " + userPrompt }] }],
 
-Вмешательство игрока: " + userPrompt }] }],
           generationConfig: { responseMimeType: "application/json", maxOutputTokens: maxTokens, temperature: 0.85 }
         })
       });
