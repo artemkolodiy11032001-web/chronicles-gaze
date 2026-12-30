@@ -50,7 +50,7 @@
   .mode-btn { flex: 1; padding: 5px; font-size: 11px; background: var(--bg); border: 1px solid var(--border); color: var(--text-muted); border-radius: 6px; cursor: pointer; }
   .mode-btn.active { border-color: var(--accent-blue); color: #fff; background: rgba(74,144,226,0.2); }
   .input-row { display: flex; gap: 6px; }
-  input[type="text"], select { flex: 1; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 9px 10px; border-radius: 8px; font-size: 14px; outline: none; width: 100%; }
+  input[type="text"], select { flex: 1; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 8px 10px; border-radius: 8px; font-size: 13px; outline: none; width: 100%; }
   .secret-field { -webkit-text-security: disc; font-family: text-security-disc, sans-serif; }
   .send-btn { background: var(--gold); color: #12100e; font-weight: 700; border: none; padding: 0 14px; border-radius: 8px; cursor: pointer; font-size: 13px; }
   .send-btn:disabled { opacity: 0.4; }
@@ -73,7 +73,7 @@
   .tag { display: inline-block; background: var(--panel-light); border: 1px solid var(--border); padding: 3px 8px; border-radius: 6px; font-size: 11px; margin: 3px 3px 0 0; }
   .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 100; align-items: center; justify-content: center; padding: 14px; }
   .modal.open { display: flex; }
-  .modal-content { background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 12px; padding: 16px; width: 100%; max-width: 420px; max-height: 88dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .modal-content { background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 12px; padding: 16px; width: 100%; max-width: 440px; max-height: 90dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
   .modal h3 { color: var(--gold); font-size: 16px; }
   .modal h4 { color: var(--gold); font-size: 13px; border-top: 1px solid var(--border); padding-top: 10px; }
   .modal label { font-size: 12px; color: var(--text-muted); display: block; margin-bottom: 4px; }
@@ -162,22 +162,10 @@
         <option value="absolute">Безусловная воля (Полный контроль)</option>
       </select>
     </div>
-    <div>
-      <label>1. Ключ Google AI Studio (основной):</label>
-      <input type="text" id="apiKeyInput" class="secret-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" placeholder="AQ... или AIza...">
-    </div>
-    <div>
-      <label>Модель Google:</label>
-      <input type="text" id="modelInput" autocomplete="off" value="gemini-3.8-flash">
-    </div>
-    <div>
-      <label>2. Ключ Groq (резерв #1 — быстрый):</label>
-      <input type="text" id="groqKeyInput" class="secret-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" placeholder="gsk_...">
-    </div>
-    <div>
-      <label>3. Ключ OpenRouter (резерв #2 — ролевые модели):</label>
-      <input type="text" id="orKeyInput" class="secret-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" placeholder="sk-or-v1-...">
-    </div>
+
+    <h4>Приоритет ИИ и выбор моделей</h4>
+    <p style="font-size:11px; color:var(--text-muted); margin-top:-6px;">Используй ▲/▼ для смены порядка. Сбоящие модели получают временный штраф на 5 мин.</p>
+    <div id="aiProvidersContainer" style="display:flex; flex-direction:column; gap:8px;"></div>
 
     <h4>Хроники (Ручные слоты сохранений)</h4>
     <div id="saveSlotsContainer" style="display:flex; flex-direction:column; gap:6px;"></div>
@@ -194,6 +182,7 @@
   </div>
 </div>
 
+<script src="ai.js"></script>
 <script src="map.js"></script>
 <script>
 const DEFAULT_WORLD = {
@@ -219,7 +208,8 @@ const DEFAULT_WORLD = {
 };
 
 const state = Object.assign({
-  willMode: "reforge", apiKey: "", groqKey: "", orKey: "", model: "gemini-3.8-flash"
+  willMode: "reforge",
+  aiProviders: null
 }, JSON.parse(JSON.stringify(DEFAULT_WORLD)));
 
 let undoStack = [];
@@ -260,7 +250,9 @@ function renderAll() { renderHeader(); renderThreads(); renderStory(); renderMap
 function renderHeader() {
   const periods = { 6: "Утро", 12: "День", 18: "Вечер", 0: "Ночь" };
   const hStr = String(state.hourOfDay).padStart(2, '0') + ":00";
-  const hasAi = Boolean(state.apiKey || state.groqKey || state.orKey);
+  const hasAi = typeof window.hasAnyActiveAiKey === "function"
+    ? window.hasAnyActiveAiKey(state)
+    : Boolean(state.apiKey || state.groqKey || state.orKey);
   document.getElementById("worldTimeDisplay").textContent = `Год ${state.year}, День ${state.day} • ${periods[state.hourOfDay] || "День"} (${hStr})`;
   document.getElementById("worldEraDisplay").textContent = `${state.eraName} • ${hasAi ? "Онлайн-ИИ подключен" : "Офлайн-песочница"}`;
 }
@@ -428,7 +420,8 @@ async function handlePlayerAction() {
   else if (state.actionMode === "whisper") hero.logs.push({ type: "god", time: clk, text: `[Внушение]: ${text}` });
 
   renderAll();
-  if (state.apiKey || state.groqKey || state.orKey) {
+  const hasAi = typeof window.hasAnyActiveAiKey === "function" && window.hasAnyActiveAiKey(state);
+  if (hasAi) {
     await generateOnlineTurn(hero, text, state.actionMode);
   } else {
     generateOfflineTurn(hero, text, state.actionMode);
@@ -500,94 +493,20 @@ async function generateOnlineTurn(hero, playerText, mode) {
 {"hero_thought":"мысли героя в ответ игроку или пусто","scene_text":"описание действий героя и мира вокруг (2-3 предложения на русском)","minutes_spent":15,"dissonance_damage":0,"travel_to":"","travel_hours":0,"new_location":{"name":"","biome":"plains","is_rumor":true,"temporary":false},"new_npc":{"name":"","archetype":""}}`;
 
   const userPrompt = playerText || "Наблюдение без вмешательства.";
-  let success = false;
-  let errorsLog = [];
+  const result = await window.executeCascadeAiTurn(state, sys, userPrompt);
 
-  if (state.apiKey) {
-    const primaryModel = document.getElementById("modelInput").value.trim() || "gemini-3.8-flash";
-    const googleQueue = [...new Set([primaryModel, "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.0-flash"])];
-    for (const modelName of googleQueue) {
-      try {
-        const url = "https://generativelanguage.googleapis.com/v1beta/models/" + modelName + ":generateContent?key=" + state.apiKey;
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(12000),
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: sys + "\n\nВмешательство игрока: " + userPrompt }] }],
-            generationConfig: { responseMimeType: "application/json", maxOutputTokens: 1000 }
-          })
-        });
-        const data = await res.json();
-        if (data.error) throw new Error(data.error.message);
-        if (!data.candidates || !data.candidates[0]) throw new Error("Пустой ответ");
-        applyAiJson(hero, data.candidates[0].content.parts[0].text);
-        success = true;
-        break;
-      } catch (e) {
-        errorsLog.push(`[Google/${modelName}]: ${e.message}`);
-      }
+  if (result.ok) {
+    try {
+      applyAiJson(hero, result.rawText);
+    } catch (parseErr) {
+      hero.logs.push({ type: "system", text: `Ошибка разбора ответа от ${result.used}: ${parseErr.message}` });
+      document.getElementById("playerInput").value = playerText;
     }
-  }
-
-  if (!success && state.groqKey) {
-    const groqQueue = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
-    for (const gModel of groqQueue) {
-      try {
-        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + state.groqKey },
-          signal: AbortSignal.timeout(12000),
-          body: JSON.stringify({
-            model: gModel,
-            messages: [{ role: "system", content: sys }, { role: "user", content: userPrompt }],
-            response_format: { type: "json_object" }
-          })
-        });
-        const data = await res.json();
-        if (data.error) throw new Error(data.error.message);
-        applyAiJson(hero, data.choices[0].message.content);
-        success = true;
-        break;
-      } catch (e) {
-        errorsLog.push(`[Groq/${gModel}]: ${e.message}`);
-      }
-    }
-  }
-
-  if (!success && state.orKey) {
-    const orQueue = ["deepseek/deepseek-chat-v3-0324:free", "meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen-2.5-72b-instruct:free"];
-    for (const orModel of orQueue) {
-      try {
-        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": "Bearer " + state.orKey,
-            "HTTP-Referer": location.href,
-            "X-Title": "Chronicles of Gaze"
-          },
-          signal: AbortSignal.timeout(14000),
-          body: JSON.stringify({
-            model: orModel,
-            messages: [{ role: "system", content: sys }, { role: "user", content: userPrompt }]
-          })
-        });
-        const data = await res.json();
-        if (data.error) throw new Error(data.error.message);
-        applyAiJson(hero, data.choices[0].message.content);
-        success = true;
-        break;
-      } catch (e) {
-        errorsLog.push(`[OR/${orModel.split("/")[0]}]: ${e.message}`);
-      }
-    }
-  }
-
-  if (!success) {
-    hero.logs.push({ type: "system", text: "ИИ не ответил (можно нажать ↩ Отмена или отправить снова): " + errorsLog.join(" | ") });
+  } else {
+    hero.logs.push({ type: "system", text: "ИИ не ответил (можно нажать ↩ Отмена или отправить снова): " + result.errorsLog.join(" | ") });
     document.getElementById("playerInput").value = playerText;
   }
+
   btn.textContent = "Послать";
   btn.disabled = false;
   saveGame();
@@ -685,6 +604,9 @@ function openModal(id) { document.getElementById(id).classList.add("open"); }
 function closeModal(id) { document.getElementById(id).classList.remove("open"); }
 
 function openSettings() {
+  if (typeof window.renderAiSettingsUI === "function") {
+    window.renderAiSettingsUI(state);
+  }
   renderSaveSlots();
   openModal("settingsModal");
 }
@@ -788,10 +710,6 @@ function importWorldFile(event) {
 
 function saveSettings() {
   state.willMode = document.getElementById("willModeSelect").value;
-  state.apiKey = document.getElementById("apiKeyInput").value.trim();
-  state.groqKey = document.getElementById("groqKeyInput").value.trim();
-  state.orKey = document.getElementById("orKeyInput").value.trim();
-  state.model = document.getElementById("modelInput").value.trim() || "gemini-3.8-flash";
   saveGame(); renderAll();
 }
 
@@ -805,12 +723,11 @@ function loadGame() {
     if (saved) {
       Object.assign(state, JSON.parse(saved));
       document.getElementById("willModeSelect").value = state.willMode || "reforge";
-      document.getElementById("apiKeyInput").value = state.apiKey || "";
-      document.getElementById("groqKeyInput").value = state.groqKey || "";
-      document.getElementById("orKeyInput").value = state.orKey || "";
-      document.getElementById("modelInput").value = state.model || "gemini-3.8-flash";
     }
   } catch (e) {}
+  if (typeof window.ensureAiConfig === "function") {
+    window.ensureAiConfig(state);
+  }
 }
 
 function resetWorld() {
