@@ -1,12 +1,15 @@
+// Основное ядро приложения «Хроники Взора»
 const DEFAULT_WORLD = {
   year: 1, day: 1, hourOfDay: 6, eraName: "Эпоха Рассвета",
   activeHeroId: "h1", actionMode: "dialog",
   heroes: [{
-    id: "h1", name: "Вейн", age: 24, archetype: "Осторожный следопыт",
+    id: "h1", name: "Вейн", age: 24, title: "", archetype: "Осторожный следопыт",
     coreTraits: ["Осторожный", "Верный слову", "Недоверчивый"],
+    statusEffects: [],
     goal: "Найти пропавший караван в Черном лесу",
     locationId: "loc1", travel: null, minutesSpentInTurn: 0,
     stats: { power: 11, agility: 15, mind: 12, will: 10 },
+    xp: 0, blessingPoints: 1,
     plasticity: 100, isProphet: false,
     inventory: ["Охотничий лук", "Фляга воды", "Кремень", "Карта троп"],
     encounteredInScene: [
@@ -17,26 +20,54 @@ const DEFAULT_WORLD = {
   locations: [{ id: "loc1", name: "Трактир «Сломанный щит»", type: "plains", biome: "plains", x: 2000, y: 2000, temporary: false, isRumor: false, migrated: true }],
   routes: [],
   continents: [],
-  factions: null
+  factions: null,
+  knownNpcs: null,
+  locationReputation: null
 };
 
 const state = Object.assign({
   willMode: "reforge",
-  literaryPriority: true,
-  modelRatings: {},
-  aiProviders: null
+  fontScale: 1,
+  aiProviders: null,
+  loreConfig: null
 }, JSON.parse(JSON.stringify(DEFAULT_WORLD)));
 window.state = state;
 
+const FONT_SCALES = [1, 1.2, 1.4, 1.65];
 let undoStack = [];
 const MAX_UNDO = 15;
+
+function applyFontScale(scaleVal) {
+  const num = Number(scaleVal) || 1;
+  state.fontScale = num;
+  document.documentElement.style.setProperty("--font-scale", String(num));
+  const pct = Math.round(num * 100) + "%";
+  const qBtn = document.getElementById("fontScaleQuickBtn");
+  if (qBtn) qBtn.textContent = "Аа " + pct;
+  const sel = document.getElementById("fontScaleSelect");
+  if (sel) sel.value = String(num);
+}
+
+window.setFontScale = function(val) {
+  applyFontScale(val);
+  saveGame();
+};
+
+window.cycleFontScale = function() {
+  const cur = Number(state.fontScale) || 1;
+  const idx = FONT_SCALES.findIndex(s => Math.abs(s - cur) < 0.05);
+  const next = FONT_SCALES[(idx + 1) % FONT_SCALES.length];
+  window.setFontScale(next);
+};
 
 function cloneWorldSnapshot() {
   return JSON.stringify({
     year: state.year, day: state.day, hourOfDay: state.hourOfDay, eraName: state.eraName,
     activeHeroId: state.activeHeroId, actionMode: state.actionMode,
     heroes: state.heroes, locations: state.locations, routes: state.routes,
-    continents: state.continents, factions: state.factions
+    continents: state.continents, factions: state.factions,
+    knownNpcs: state.knownNpcs, locationReputation: state.locationReputation,
+    loreConfig: state.loreConfig
   });
 }
 
@@ -45,6 +76,7 @@ function pushUndo() {
   if (undoStack.length > MAX_UNDO) undoStack.shift();
   updateUndoBtn();
 }
+window.pushUndo = pushUndo;
 
 function undoLastTurn() {
   if (undoStack.length === 0) return;
@@ -61,7 +93,15 @@ function updateUndoBtn() {
   btn.textContent = undoStack.length > 0 ? `↩ Отмена (${undoStack.length})` : "↩ Отмена";
 }
 
-function renderAll() { renderHeader(); renderThreads(); renderStory(); renderMap(); renderHeroSheet(); updateUndoBtn(); }
+function renderAll() {
+  renderHeader();
+  renderThreads();
+  renderStory();
+  renderMap();
+  renderHeroSheet();
+  updateUndoBtn();
+}
+window.renderAll = renderAll;
 
 function renderHeader() {
   const periods = { 6: "Утро", 12: "День", 18: "Вечер", 0: "Ночь" };
@@ -82,7 +122,9 @@ function renderThreads() {
     const div = document.createElement("div");
     div.className = `thread-card ${h.id === state.activeHeroId ? "selected" : ""} ${h.minutesSpentInTurn >= 360 ? "exhausted" : ""}`;
     div.onclick = () => { state.activeHeroId = h.id; renderAll(); };
-    div.innerHTML = `<div class="thread-name">${h.isProphet ? "👑 " : ""}${h.name}</div><div class="thread-meta"><span>${h.travel ? "🧭 В пути" : h.archetype.split(" ")[0]}</span><span class="time-pill">${hrs}:${mins} / 6:00</span></div>`;
+    const titlePrefix = h.isProphet ? "👑 " : "";
+    const shortTitle = h.title ? ` «${h.title}»` : "";
+    div.innerHTML = `<div class="thread-name">${titlePrefix}${h.name}${shortTitle}</div><div class="thread-meta"><span>${h.travel ? "🧭 В пути" : h.archetype.split(" ")[0]}</span><span class="time-pill">${hrs}:${mins} / 6:00</span></div>`;
     bar.appendChild(div);
   });
 }
@@ -91,10 +133,14 @@ function renderStory() {
   const hero = getActiveHero();
   const feed = document.getElementById("storyFeed");
   feed.innerHTML = "";
-  hero.logs.forEach(entry => {
+  hero.logs.forEach((entry, idx) => {
     const div = document.createElement("div");
     div.className = `msg ${entry.type}`;
+    div.dataset.logIdx = String(idx);
     div.innerHTML = `${entry.time ? `<span class="msg-time">${entry.time}</span>` : ""}${entry.text}`;
+    if (typeof window.attachRatingToMessageElement === "function") {
+      window.attachRatingToMessageElement(div, entry, state, hero);
+    }
     feed.appendChild(div);
   });
   feed.scrollTop = feed.scrollHeight;
@@ -126,34 +172,21 @@ function renderMap() {
 }
 
 function renderHeroSheet() {
+  const sheet = document.getElementById("heroSheet");
+  if (!sheet) return;
   const h = getActiveHero();
-  const loc = state.locations.find(l => l.id === h.locationId) || state.locations[0];
-  let locText = loc ? loc.name : "Неизвестно";
-  if (h.travel && h.travel.toId) {
-    const dest = state.locations.find(l => l.id === h.travel.toId);
-    if (dest) locText += ` → 🧭 в пути к «${dest.name}» (${h.travel.spentHours}/${h.travel.totalHours} ч.)`;
+
+  if (typeof window.renderEnhancedHeroSheet === "function") {
+    window.renderEnhancedHeroSheet(state);
+  } else {
+    const loc = state.locations.find(l => l.id === h.locationId) || state.locations[0];
+    const locText = loc ? loc.name : "Неизвестно";
+    sheet.innerHTML = `<div class="card-box"><h3 style="color:var(--gold);">${h.name}, ${h.age} лет</h3><div>${locText}</div></div>`;
   }
-  const showPlast = state.willMode !== "absolute" && !(state.willMode === "prophet" && h.isProphet);
-  document.getElementById("heroSheet").innerHTML = `
-    <div class="card-box">
-      <h3 style="color:var(--gold);">${h.name}, ${h.age} лет</h3>
-      <div style="font-size:12px; color:var(--text-muted);">${h.archetype} ${h.isProphet ? "• 👑 Пророк" : ""}</div>
-      <div style="margin-top:6px; font-size:12px;"><strong>Где:</strong> ${locText}</div>
-      <div style="margin-top:4px; font-size:12px;"><strong>Цель:</strong> ${h.goal}</div>
-      <div style="margin-top:6px;">${h.coreTraits.map(t => `<span class="tag">${t}</span>`).join("")}</div>
-      <div class="stats-grid">
-        <div class="stat-cell"><div class="stat-val">${h.stats.power}</div><div class="stat-lbl">Мощь</div></div>
-        <div class="stat-cell"><div class="stat-val">${h.stats.agility}</div><div class="stat-lbl">Сноровка</div></div>
-        <div class="stat-cell"><div class="stat-val">${h.stats.mind}</div><div class="stat-lbl">Разум</div></div>
-        <div class="stat-cell"><div class="stat-val">${h.stats.will}</div><div class="stat-lbl">Воля</div></div>
-      </div>
-    </div>
-    ${showPlast ? `<div class="card-box">
-      <div style="display:flex; justify-content:space-between; font-size:12px;"><span>Устойчивость старого «Я»</span><span style="color:var(--accent-blue); font-weight:bold;">${h.plasticity}%</span></div>
-      <div class="bar-bg"><div class="bar-fill" style="width:${h.plasticity}%;"></div></div>
-      <div style="font-size:11px; color:var(--text-muted); margin-top:6px;">При падении до 0% от чуждых мыслей характер героя перекуется под твою волю.</div>
-    </div>` : `<div class="card-box" style="border-color:var(--gold-dim);"><div style="font-size:12px; color:var(--gold);">👑 Полный резонанс воли</div></div>`}
-    <div class="card-box"><div style="font-size:12px; font-weight:bold; margin-bottom:6px;">Инвентарь</div>${h.inventory.map(i => `<span class="tag">${i}</span>`).join("")}</div>`;
+
+  if (typeof window.renderRelationsCardHtml === "function") {
+    sheet.insertAdjacentHTML("beforeend", window.renderRelationsCardHtml(state, h));
+  }
 }
 
 function getActiveHero() { return state.heroes.find(h => h.id === state.activeHeroId) || state.heroes[0]; }
@@ -165,10 +198,12 @@ function bindNewThread(npcIdx) {
   pushUndo();
   const newId = "h" + (state.heroes.length + 1);
   state.heroes.push({
-    id: newId, name: npc.name, age: 30, archetype: npc.archetype,
-    coreTraits: npc.traits || ["Хитрый"], goal: "Нажить богатство и выжить",
+    id: newId, name: npc.name, age: 30, title: "", archetype: npc.archetype,
+    coreTraits: npc.traits || ["Хитрый"], statusEffects: [],
+    goal: "Нажить богатство и выжить",
     locationId: hero.locationId, travel: null, minutesSpentInTurn: hero.minutesSpentInTurn,
     stats: npc.stats || { power: 10, agility: 10, mind: 11, will: 10 },
+    xp: 0, blessingPoints: 1,
     plasticity: 100, isProphet: false, inventory: ["Кошель монет", "Связка ключей"], encounteredInScene: [],
     logs: [{ type: "system", text: `Нить Взора привязана к: ${npc.name}.` }, { type: "world", time: formatHeroClock(hero), text: `${npc.name} оценивающе смотрит на ${hero.name}.` }]
   });
@@ -294,26 +329,23 @@ async function generateOnlineTurn(hero, playerText, mode) {
   const recentHistory = hero.logs.slice(-6).map(l => l.text).join("\n");
   const mapContext = getNearbyContext(hero);
 
-  const sys = `Ты — движок текстового симулятора бога. Игрок НЕ находится в мире физически — он бестелесный Голос в разуме героя (или тайная сила, внушающая мысли).
-Герой: ${hero.name} (${hero.archetype}, черты: ${hero.coreTraits.join(", ")}).
-Карта и маршрут: ${mapContext}
-Недавние события в сцене:\n${recentHistory}\n
-Режим вмешательства: ${mode}
-- Если dialog: игрок обратился к герою мысленно. Герой слышит голос ВНУТРИ СВОЕЙ ГОЛОВЫ. В поле "hero_thought" напиши его внутренний ответ (про себя, без кавычек диалога вслух), а в "scene_text" — что происходит вокруг в мире, пока он думает (окружающие не слышат Голос).
-- Если whisper: игрок незаметно подкинул герою мысль/импульс. Герой считает эту мысль СВОЕЙ собственной и действует. Поле "hero_thought" оставь пустым "".
-- Если observe: герой действует сам по своему характеру. Поле "hero_thought" оставь пустым "".
+  let sys = typeof window.buildLoreSystemPrompt === "function"
+    ? window.buildLoreSystemPrompt(state, hero, mapContext, recentHistory, mode)
+    : `Ты — движок текстового симулятора бога. Герой: ${hero.name} (${hero.archetype}). Карта: ${mapContext}. Недавние события:\n${recentHistory}\nРежим: ${mode}. Ответь СТРОГО валидным JSON: {"hero_thought":"","scene_text":"","minutes_spent":15,"dissonance_damage":0,"travel_to":"","travel_hours":0,"new_location":{"name":"","biome":"plains","is_rumor":true,"temporary":false},"new_npc":{"name":"","archetype":""}}`;
 
-Правила перемещения: герой НЕ перемещается мгновенно по приказу, если его не убедили или не заставили в сюжете. Если герой решил отправиться в путь (к известной точке или в новую область), заполни "travel_to" названием цели и "travel_hours" (сколько часов он прошел за этот ход, от 1 до 5). Если открыта новая локация/слух, заполни "new_location" и ее "biome" (plains, forest, mountains, desert, swamp, coast).
-
-Ответь СТРОГО валидным JSON без markdown:
-{"hero_thought":"мысли героя в ответ игроку или пусто","scene_text":"описание действий героя и мира вокруг (2-3 предложения на русском)","minutes_spent":15,"dissonance_damage":0,"travel_to":"","travel_hours":0,"new_location":{"name":"","biome":"plains","is_rumor":true,"temporary":false},"new_npc":{"name":"","archetype":""}}`;
+  if (typeof window.getProgressionPromptAddendum === "function") {
+    sys += "\n" + window.getProgressionPromptAddendum(hero);
+  }
+  if (typeof window.getRelationsPromptAddendum === "function") {
+    sys += "\n" + window.getRelationsPromptAddendum(state, hero);
+  }
 
   const userPrompt = playerText || "Наблюдение без вмешательства.";
   const result = await window.executeCascadeAiTurn(state, sys, userPrompt);
 
   if (result.ok) {
     try {
-      applyAiJson(hero, result.rawText);
+      applyAiJson(hero, result.rawText, result.modelMeta || null);
     } catch (parseErr) {
       hero.logs.push({ type: "system", text: `Ошибка разбора ответа от ${result.used}: ${parseErr.message}` });
       document.getElementById("playerInput").value = playerText;
@@ -328,12 +360,17 @@ async function generateOnlineTurn(hero, playerText, mode) {
   saveGame();
 }
 
-function applyAiJson(hero, rawText) {
+function applyAiJson(hero, rawText, modelMeta) {
   const p = extractJsonObject(rawText);
   if (p.hero_thought && p.hero_thought.trim()) {
-    hero.logs.push({ type: "hero-thought", text: `💭 ${hero.name}: «${p.hero_thought}»` });
+    const tMsg = { type: "hero-thought", text: `💭 ${hero.name}: «${p.hero_thought}»` };
+    if (modelMeta) tMsg.modelMeta = modelMeta;
+    hero.logs.push(tMsg);
   }
-  hero.logs.push({ type: "world", text: p.scene_text });
+  const wMsg = { type: "world", text: p.scene_text };
+  if (modelMeta) wMsg.modelMeta = modelMeta;
+  hero.logs.push(wMsg);
+
   const spent = Math.max(p.minutes_spent || 15, (p.travel_hours || 0) * 60);
   hero.minutesSpentInTurn = Math.min(360, hero.minutesSpentInTurn + spent);
 
@@ -351,7 +388,18 @@ function applyAiJson(hero, rawText) {
   if (p.travel_to && p.travel_to.trim()) {
     advanceHeroTravel(hero, p.travel_to.trim(), p.travel_hours || 2);
   }
-  if (p.new_npc && p.new_npc.name) hero.encounteredInScene.push({ name: p.new_npc.name, archetype: p.new_npc.archetype || "Путник" });
+  if (p.new_npc && p.new_npc.name) {
+    hero.encounteredInScene.push({ name: p.new_npc.name, archetype: p.new_npc.archetype || "Путник" });
+  }
+  if (p.memory_fact && typeof window.addWorldMemoryFact === "function") {
+    window.addWorldMemoryFact(state, p.memory_fact);
+  }
+  if (typeof window.applyProgressionFromAi === "function") {
+    window.applyProgressionFromAi(hero, p);
+  }
+  if (typeof window.applyRelationsFromAi === "function") {
+    window.applyRelationsFromAi(state, hero, p);
+  }
 }
 
 function discoverNewLocation(hero, name, biome, isRumor, temporary) {
@@ -377,24 +425,30 @@ function endSixHourTurn() {
       const dest = state.locations.find(l => l.id === h.travel.toId);
       if (dest) advanceHeroTravel(h, dest.name, Math.floor(remMins / 60));
     } else if (h.minutesSpentInTurn < 360) {
-      h.logs.push({ type: "system", text: `[Фон]: ${h.name} провел остаток времени на месте.` });
+      const idleText = typeof window.getAtmosphericIdleNote === "function"
+        ? window.getAtmosphericIdleNote(state, h)
+        : `[Фон]: ${h.name} провел остаток времени на месте.`;
+      h.logs.push({ type: "system", text: idleText });
     }
     h.minutesSpentInTurn = 0;
   });
   saveGame(); renderAll();
 }
 
-function executeTimeSkip() {
+async function executeTimeSkip() {
   pushUndo();
-  const hours = parseInt(document.getElementById("skipAmount").value, 10); closeModal("skipModal");
-  state.locations = state.locations.filter(l => !l.temporary);
-  const yrs = Math.floor(hours / 8760); advanceWorldHours(hours);
-  if (yrs >= 30) {
-    state.eraName = yrs >= 100 ? "Эпоха Новых Империй" : "Эпоха Перемен";
-    if (typeof window.shiftBordersOnEraChange === "function") window.shiftBordersOnEraChange(state);
-    state.heroes.forEach(h => { const old = h.name; h.name = old + " II"; h.age = 22; h.travel = null; h.minutesSpentInTurn = 0; h.logs = [{ type: "system", text: `Прошло ${yrs} лет. Границы государств изменились. ${old} ушел в легенды, нить перешла к наследнику.` }]; });
+  const hours = parseInt(document.getElementById("skipAmount").value, 10);
+  closeModal("skipModal");
+
+  if (typeof window.executeEnhancedTimeSkip === "function") {
+    const skipBtn = document.querySelector(".skip-btn");
+    if (skipBtn) { skipBtn.textContent = "⏳..."; skipBtn.disabled = true; }
+    await window.executeEnhancedTimeSkip(state, hours);
+    if (skipBtn) { skipBtn.textContent = "⏳ Перемотка"; skipBtn.disabled = false; }
   } else {
-    state.heroes.forEach(h => { h.age += yrs; h.minutesSpentInTurn = 0; h.logs.push({ type: "system", text: `Перемотка завершена. Временные следы исчезли с карты.` }); });
+    state.locations = state.locations.filter(l => !l.temporary);
+    const yrs = Math.floor(hours / 8760); advanceWorldHours(hours);
+    state.heroes.forEach(h => { h.age += yrs; h.minutesSpentInTurn = 0; });
   }
   saveGame(); renderAll();
 }
@@ -404,6 +458,7 @@ function advanceWorldHours(hrs) {
   state.hourOfDay = Math.floor((tot % 24) / 6) * 6;
   while (state.day > 365) { state.day -= 365; state.year += 1; }
 }
+window.advanceWorldHours = advanceWorldHours;
 
 function formatHeroClock(h) {
   const tot = state.hourOfDay * 60 + h.minutesSpentInTurn;
@@ -422,6 +477,9 @@ function closeModal(id) { document.getElementById(id).classList.remove("open"); 
 function openSettings() {
   if (typeof window.renderAiSettingsUI === "function") {
     window.renderAiSettingsUI(state);
+  }
+  if (typeof window.renderLoreSettingsUI === "function") {
+    window.renderLoreSettingsUI(state);
   }
   renderSaveSlots();
   openModal("settingsModal");
@@ -526,12 +584,15 @@ function importWorldFile(event) {
 
 function saveSettings() {
   state.willMode = document.getElementById("willModeSelect").value;
+  const fSel = document.getElementById("fontScaleSelect");
+  if (fSel) applyFontScale(fSel.value);
   saveGame(); renderAll();
 }
 
 function saveGame() {
   try { localStorage.setItem("godsim_save_v1", JSON.stringify(state)); } catch (e) {}
 }
+window.saveGame = saveGame;
 
 function loadGame() {
   try {
@@ -541,13 +602,14 @@ function loadGame() {
       document.getElementById("willModeSelect").value = state.willMode || "reforge";
     }
   } catch (e) {}
-  if (typeof window.ensureAiConfig === "function") {
-    window.ensureAiConfig(state);
-  }
+  applyFontScale(state.fontScale || 1);
+  if (typeof window.ensureAiConfig === "function") window.ensureAiConfig(state);
+  if (typeof window.ensureLoreConfig === "function") window.ensureLoreConfig(state);
+  if (typeof window.ensureRelationsData === "function") window.ensureRelationsData(state);
 }
 
 function resetWorld() {
-  if (confirm("Удалить текущий мир и начать заново? (API-ключи и слоты сохранятся)")) {
+  if (confirm("Удалить текущий мир и начать заново? (API-ключи, настройки лора и слоты сохранятся)")) {
     pushUndo();
     Object.assign(state, JSON.parse(JSON.stringify(DEFAULT_WORLD)));
     saveGame();

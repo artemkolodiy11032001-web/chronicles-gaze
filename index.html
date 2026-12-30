@@ -14,77 +14,79 @@
     --gold: #d4af37; --gold-dim: #8a7020; --text: #e8e0d5;
     --text-muted: #9c9286; --accent-blue: #4a90e2; --accent-green: #27ae60;
     --accent-red: #c0392b; --border: #38302a;
+    --font-scale: 1;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   body { background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
-  header { background: var(--panel); border-bottom: 1px solid var(--border); padding: 8px 12px; display: flex; justify-content: space-between; align-items: center; }
-  .world-time { font-size: 13px; font-weight: 600; color: var(--gold); }
-  .world-sub { font-size: 11px; color: var(--text-muted); }
-  .icon-btn { background: var(--panel-light); border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: 8px; font-size: 12px; cursor: pointer; }
+  header { background: var(--panel); border-bottom: 1px solid var(--border); padding: 8px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .world-time { font-size: calc(13px * var(--font-scale)); font-weight: 600; color: var(--gold); }
+  .world-sub { font-size: calc(11px * var(--font-scale)); color: var(--text-muted); }
+  .header-actions { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+  .icon-btn { background: var(--panel-light); border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: 8px; font-size: calc(12px * var(--font-scale)); cursor: pointer; }
   .icon-btn:disabled { opacity: 0.4; cursor: default; }
-  .danger-btn { background: rgba(192, 57, 43, 0.15); border: 1px solid var(--accent-red); color: #f5b7b1; padding: 6px 10px; border-radius: 8px; font-size: 12px; cursor: pointer; }
+  .danger-btn { background: rgba(192, 57, 43, 0.15); border: 1px solid var(--accent-red); color: #f5b7b1; padding: 6px 10px; border-radius: 8px; font-size: calc(12px * var(--font-scale)); cursor: pointer; }
   .threads-bar { display: flex; gap: 8px; padding: 8px 12px; background: #171411; border-bottom: 1px solid var(--border); overflow-x: auto; flex-shrink: 0; }
-  .thread-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; min-width: 125px; cursor: pointer; }
+  .thread-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; min-width: 130px; cursor: pointer; }
   .thread-card.selected { border-color: var(--gold); background: var(--panel-light); }
   .thread-card.exhausted { opacity: 0.55; }
-  .thread-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .thread-meta { font-size: 10px; color: var(--text-muted); margin-top: 2px; display: flex; justify-content: space-between; }
+  .thread-name { font-size: calc(13px * var(--font-scale)); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thread-meta { font-size: calc(10px * var(--font-scale)); color: var(--text-muted); margin-top: 2px; display: flex; justify-content: space-between; gap: 6px; }
   .time-pill { color: var(--gold); font-weight: 600; }
   .tabs { display: flex; background: var(--panel); border-bottom: 1px solid var(--border); }
-  .tab { flex: 1; text-align: center; padding: 9px; font-size: 13px; font-weight: 600; color: var(--text-muted); cursor: pointer; border-bottom: 2px solid transparent; }
+  .tab { flex: 1; text-align: center; padding: 9px; font-size: calc(13px * var(--font-scale)); font-weight: 600; color: var(--text-muted); cursor: pointer; border-bottom: 2px solid transparent; }
   .tab.active { color: var(--gold); border-bottom-color: var(--gold); }
   main { flex: 1; overflow: hidden; position: relative; display: flex; flex-direction: column; }
   .view { display: none; flex: 1; flex-direction: column; overflow: hidden; }
   .view.active { display: flex; }
   .story-feed { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
-  .msg { padding: 10px 12px; border-radius: 10px; font-size: 14px; line-height: 1.45; }
+  .msg { padding: 10px 12px; border-radius: 10px; font-size: calc(14px * var(--font-scale)); line-height: 1.48; }
   .msg.world { background: var(--panel); border-left: 3px solid var(--gold-dim); }
   .msg.god { background: rgba(74, 144, 226, 0.15); border-right: 3px solid var(--accent-blue); align-self: flex-end; max-width: 88%; font-style: italic; color: #b8d8ff; }
   .msg.hero-thought { background: rgba(212, 175, 55, 0.1); border-left: 3px solid var(--gold); font-style: italic; }
-  .msg.system { background: transparent; border: 1px dashed var(--border); font-size: 12px; color: var(--text-muted); text-align: center; }
-  .msg-time { font-size: 10px; color: var(--text-muted); margin-bottom: 4px; display: block; }
-  .encountered-strip { padding: 6px 12px; background: #191512; border-top: 1px solid var(--border); display: flex; align-items: center; gap: 6px; overflow-x: auto; font-size: 11px; }
-  .npc-chip { background: var(--panel-light); border: 1px solid var(--gold-dim); color: var(--gold); padding: 3px 8px; border-radius: 12px; white-space: nowrap; cursor: pointer; }
+  .msg.system { background: transparent; border: 1px dashed var(--border); font-size: calc(12px * var(--font-scale)); color: var(--text-muted); text-align: center; }
+  .msg-time { font-size: calc(10px * var(--font-scale)); color: var(--text-muted); margin-bottom: 4px; display: block; }
+  .encountered-strip { padding: 6px 12px; background: #191512; border-top: 1px solid var(--border); display: flex; align-items: center; gap: 6px; overflow-x: auto; font-size: calc(11px * var(--font-scale)); }
+  .npc-chip { background: var(--panel-light); border: 1px solid var(--gold-dim); color: var(--gold); padding: 4px 9px; border-radius: 12px; white-space: nowrap; cursor: pointer; }
   .controls { background: var(--panel); border-top: 1px solid var(--border); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
   .mode-selector { display: flex; gap: 4px; }
-  .mode-btn { flex: 1; padding: 5px; font-size: 11px; background: var(--bg); border: 1px solid var(--border); color: var(--text-muted); border-radius: 6px; cursor: pointer; }
+  .mode-btn { flex: 1; padding: 6px 4px; font-size: calc(11px * var(--font-scale)); background: var(--bg); border: 1px solid var(--border); color: var(--text-muted); border-radius: 6px; cursor: pointer; }
   .mode-btn.active { border-color: var(--accent-blue); color: #fff; background: rgba(74,144,226,0.2); }
   .input-row { display: flex; gap: 6px; }
-  input[type="text"], select { flex: 1; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 8px 10px; border-radius: 8px; font-size: 13px; outline: none; width: 100%; }
+  input[type="text"], select { flex: 1; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 8px 10px; border-radius: 8px; font-size: calc(13px * var(--font-scale)); outline: none; width: 100%; }
   .secret-field { -webkit-text-security: disc; font-family: text-security-disc, sans-serif; }
-  .send-btn { background: var(--gold); color: #12100e; font-weight: 700; border: none; padding: 0 14px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+  .send-btn { background: var(--gold); color: #12100e; font-weight: 700; border: none; padding: 0 14px; border-radius: 8px; cursor: pointer; font-size: calc(13px * var(--font-scale)); }
   .send-btn:disabled { opacity: 0.4; }
   .turn-bar { background: #0d0b0a; border-top: 1px solid var(--border); padding: 8px 10px; display: flex; gap: 6px; }
-  .turn-btn { flex: 2; background: var(--accent-green); color: #fff; border: none; padding: 10px 8px; border-radius: 8px; font-weight: 700; font-size: 12px; cursor: pointer; }
-  .skip-btn { flex: 1.2; background: var(--panel-light); color: var(--gold); border: 1px solid var(--gold-dim); padding: 10px 6px; border-radius: 8px; font-weight: 600; font-size: 12px; cursor: pointer; }
-  .undo-btn { flex: 1; background: var(--panel-light); color: var(--text); border: 1px solid var(--border); padding: 10px 6px; border-radius: 8px; font-weight: 600; font-size: 12px; cursor: pointer; }
+  .turn-btn { flex: 2; background: var(--accent-green); color: #fff; border: none; padding: 10px 8px; border-radius: 8px; font-weight: 700; font-size: calc(12px * var(--font-scale)); cursor: pointer; }
+  .skip-btn { flex: 1.2; background: var(--panel-light); color: var(--gold); border: 1px solid var(--gold-dim); padding: 10px 6px; border-radius: 8px; font-weight: 600; font-size: calc(12px * var(--font-scale)); cursor: pointer; }
+  .undo-btn { flex: 1; background: var(--panel-light); color: var(--text); border: 1px solid var(--border); padding: 10px 6px; border-radius: 8px; font-weight: 600; font-size: calc(12px * var(--font-scale)); cursor: pointer; }
   .undo-btn:disabled { opacity: 0.35; cursor: default; }
   .map-container { flex: 1; position: relative; background: #1c1813; overflow: hidden; }
   svg { width: 100%; height: 100%; }
-  .map-legend { position: absolute; bottom: 10px; left: 10px; right: 10px; background: rgba(18,16,14,0.9); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 11px; color: var(--text-muted); }
-  .sheet { padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .map-legend { position: absolute; bottom: 10px; left: 10px; right: 10px; background: rgba(18,16,14,0.9); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: calc(11px * var(--font-scale)); color: var(--text-muted); }
+  .sheet { padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; font-size: calc(13px * var(--font-scale)); }
   .card-box { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
   .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
   .stat-cell { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 4px; text-align: center; }
-  .stat-val { font-size: 18px; font-weight: 700; color: var(--gold); }
-  .stat-lbl { font-size: 10px; color: var(--text-muted); }
+  .stat-val { font-size: calc(18px * var(--font-scale)); font-weight: 700; color: var(--gold); }
+  .stat-lbl { font-size: calc(10px * var(--font-scale)); color: var(--text-muted); }
   .bar-bg { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; margin-top: 6px; }
   .bar-fill { height: 100%; background: var(--accent-blue); transition: 0.3s; }
-  .tag { display: inline-block; background: var(--panel-light); border: 1px solid var(--border); padding: 3px 8px; border-radius: 6px; font-size: 11px; margin: 3px 3px 0 0; }
+  .tag { display: inline-block; background: var(--panel-light); border: 1px solid var(--border); padding: 3px 8px; border-radius: 6px; font-size: calc(11px * var(--font-scale)); margin: 3px 3px 0 0; }
   .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 100; align-items: center; justify-content: center; padding: 14px; }
   .modal.open { display: flex; }
-  .modal-content { background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 12px; padding: 16px; width: 100%; max-width: 440px; max-height: 90dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-  .modal h3 { color: var(--gold); font-size: 16px; }
-  .modal h4 { color: var(--gold); font-size: 13px; border-top: 1px solid var(--border); padding-top: 10px; }
-  .modal label { font-size: 12px; color: var(--text-muted); display: block; margin-bottom: 4px; }
+  .modal-content { background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 12px; padding: 16px; width: 100%; max-width: 480px; max-height: 90dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .modal h3 { color: var(--gold); font-size: calc(16px * var(--font-scale)); }
+  .modal h4 { color: var(--gold); font-size: calc(13px * var(--font-scale)); border-top: 1px solid var(--border); padding-top: 10px; }
+  .modal label { font-size: calc(12px * var(--font-scale)); color: var(--text-muted); display: block; margin-bottom: 4px; }
   .modal-actions { display: flex; gap: 8px; justify-content: space-between; align-items: center; margin-top: 6px; }
   .slot-row { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
-  .slot-info { font-size: 11px; color: var(--text-muted); }
-  .slot-info strong { color: var(--text); font-size: 12px; display: block; }
+  .slot-info { font-size: calc(11px * var(--font-scale)); color: var(--text-muted); }
+  .slot-info strong { color: var(--text); font-size: calc(12px * var(--font-scale)); display: block; }
   .slot-btns { display: flex; gap: 6px; }
-  .slot-btns button { flex: 1; padding: 5px 8px; font-size: 11px; }
+  .slot-btns button { flex: 1; padding: 5px 8px; font-size: calc(11px * var(--font-scale)); }
   .backup-row { display: flex; gap: 6px; }
-  .backup-row button { flex: 1; font-size: 11px; padding: 7px; }
+  .backup-row button { flex: 1; font-size: calc(11px * var(--font-scale)); padding: 7px; }
 </style>
 </head>
 <body>
@@ -93,7 +95,10 @@
     <div class="world-time" id="worldTimeDisplay">Год 1, День 1 • Утро (06:00)</div>
     <div class="world-sub" id="worldEraDisplay">Эпоха Рассвета • Офлайн-песочница</div>
   </div>
-  <button class="icon-btn" onclick="openSettings()">⚙ Настройки</button>
+  <div class="header-actions">
+    <button class="icon-btn" id="fontScaleQuickBtn" onclick="cycleFontScale()" title="Размер шрифта">Аа 100%</button>
+    <button class="icon-btn" onclick="openSettings()">⚙ Настройки</button>
+  </div>
 </header>
 <div class="threads-bar" id="threadsBar"></div>
 <div class="tabs">
@@ -136,7 +141,7 @@
 <div id="skipModal" class="modal">
   <div class="modal-content">
     <h3>Перемотка времени</h3>
-    <p style="font-size:12px; color:var(--text-muted);">Временные лагеря исчезнут. При прыжке на десятилетия герои состарятся, границы государств перекроятся, а нить перейдет преемникам.</p>
+    <p style="font-size:calc(12px * var(--font-scale)); color:var(--text-muted);">Временные лагеря исчезнут. При прыжке на десятилетия герои состарятся, границы государств перекроятся, а нить перейдет преемникам.</p>
     <select id="skipAmount">
       <option value="24">1 день (+24 часа)</option>
       <option value="168">1 неделя (+7 дней)</option>
@@ -154,17 +159,28 @@
 <div id="settingsModal" class="modal">
   <div class="modal-content">
     <h3>Настройки Пантеона</h3>
-    <div>
-      <label>Режим божественного контроля:</label>
-      <select id="willModeSelect">
-        <option value="reforge">Перековка личности (Рассудок меняет характер)</option>
-        <option value="prophet">Избранный Пророк (Без штрафов при верности)</option>
-        <option value="absolute">Безусловная воля (Полный контроль)</option>
-      </select>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+      <div>
+        <label>Размер текста (для планшета):</label>
+        <select id="fontScaleSelect" onchange="setFontScale(this.value)">
+          <option value="1">Обычный (100%)</option>
+          <option value="1.2">Крупный (120%)</option>
+          <option value="1.4">Очень крупный (140%)</option>
+          <option value="1.65">Максимальный (165%)</option>
+        </select>
+      </div>
+      <div>
+        <label>Божественный контроль:</label>
+        <select id="willModeSelect">
+          <option value="reforge">Перековка личности</option>
+          <option value="prophet">Избранный Пророк</option>
+          <option value="absolute">Безусловная воля</option>
+        </select>
+      </div>
     </div>
 
     <h4>Приоритет ИИ и выбор моделей</h4>
-    <p style="font-size:11px; color:var(--text-muted); margin-top:-6px;">Используй ▲/▼ для смены порядка. Сбоящие модели заменяются автоматически.</p>
+    <p style="font-size:calc(11px * var(--font-scale)); color:var(--text-muted); margin-top:-6px;">Используй ▲/▼ для смены порядка. Сбоящие модели получают временный штраф на 5 мин.</p>
     <div id="aiProvidersContainer" style="display:flex; flex-direction:column; gap:8px;"></div>
 
     <h4>Хроники (Ручные слоты сохранений)</h4>
@@ -184,6 +200,10 @@
 
 <script src="ai.js"></script>
 <script src="ai-ui.js"></script>
+<script src="lore.js"></script>
+<script src="progression.js"></script>
+<script src="relations.js"></script>
+<script src="timeskip.js"></script>
 <script src="map.js"></script>
 <script src="app.js"></script>
 </body>
