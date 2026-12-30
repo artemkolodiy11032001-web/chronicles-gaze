@@ -58,25 +58,14 @@
 
   function injectCoopUI() {
     injectCoopStyles();
-    const header = document.querySelector("header");
-    if (header && !document.getElementById("coopOpenBtn")) {
-      const settingsBtn = header.querySelector("button");
-      const wrap = document.createElement("div");
-      wrap.className = "header-btns";
-
+        const headerActions = document.querySelector("header .header-actions") || document.querySelector("header");
+    if (headerActions && !document.getElementById("coopOpenBtn")) {
       const coopBtn = document.createElement("button");
       coopBtn.id = "coopOpenBtn";
       coopBtn.className = "icon-btn";
       coopBtn.textContent = "👥 Совместно";
       coopBtn.onclick = openCoopModal;
-
-      wrap.appendChild(coopBtn);
-      if (settingsBtn) {
-        header.insertBefore(wrap, settingsBtn);
-        wrap.appendChild(settingsBtn);
-      } else {
-        header.appendChild(wrap);
-      }
+      headerActions.prepend(coopBtn);
     }
 
     if (!document.getElementById("coopModal")) {
