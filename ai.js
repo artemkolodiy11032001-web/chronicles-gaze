@@ -43,7 +43,7 @@
   };
 
   window.ensureAiConfig = function(st) {
-    if (typeof st.autoLiteraryRank === "undefined") st.autoLiteraryRank = true;
+    if (typeof st.aiAutoLiterary === "undefined") st.aiAutoLiterary = true;
     if (!st.modelRatings) st.modelRatings = {};
 
     const existing = Array.isArray(st.aiProviders) ? st.aiProviders : [];
@@ -225,7 +225,7 @@
       });
     });
 
-    if (st.autoLiteraryRank) {
+    if (st.aiAutoLiterary) {
       healthy.sort((a, b) => b.litScore - a.litScore);
       penalized.sort((a, b) => b.litScore - a.litScore);
     }
