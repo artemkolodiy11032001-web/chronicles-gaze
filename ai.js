@@ -1,515 +1,278 @@
-// Модуль управления ИИ, приоритетами провайдеров и карантином моделей для «Хроники Взора»
+// Компактное ядро ИИ: литературный рейтинг, автозамена битых моделей и оценка тапом
 (function() {
-  const PENALTY_DURATION_MS = 5 * 60 * 1000; // 5 минут карантина при сбое модели
-
-  const DEFAULT_PROVIDERS = [
-    {
-      id: "google",
-      name: "Google AI Studio",
-      enabled: true,
-      apiKey: "",
-      primaryModel: "gemini-3.8-flash",
-      fallbackModel: "gemini-3.5-flash-lite",
-      manualPrimary: false,
-      manualFallback: false,
-      onlyFree: false,
-      models: [
-        "gemini-3.8-flash",
-        "gemini-3.5-flash-lite",
-        "gemini-3.5-flash",
-        "gemini-3.0-flash"
-      ]
-    },
-    {
-      id: "groq",
-      name: "Groq (Быстрый)",
-      enabled: true,
-      apiKey: "",
-      primaryModel: "llama-3.3-70b-versatile",
-      fallbackModel: "llama-3.1-8b-instant",
-      manualPrimary: false,
-      manualFallback: false,
-      onlyFree: false,
-      models: [
-        "llama-3.3-70b-versatile",
-        "llama-3.1-8b-instant",
-        "qwen-qwq-32b",
-        "gemma2-9b-it"
-      ]
-    },
-    {
-      id: "openrouter",
-      name: "OpenRouter (Ролевые)",
-      enabled: true,
-      apiKey: "",
-      primaryModel: "deepseek/deepseek-chat-v3-0324:free",
-      fallbackModel: "meta-llama/llama-3.3-70b-instruct:free",
-      manualPrimary: false,
-      manualFallback: false,
-      onlyFree: true,
-      models: [
-        "deepseek/deepseek-chat-v3-0324:free",
-        "meta-llama/llama-3.3-70b-instruct:free",
-        "qwen/qwen-2.5-72b-instruct:free",
-        "mistralai/mistral-small-3.1-24b-instruct:free"
-      ]
-    }
+  const PENALTY_MS = 300000;
+  const DEMOTE_LIMIT = -15;
+  const DEFAULTS = [
+    { id: "google", name: "Google AI Studio", enabled: true, apiKey: "", primaryModel: "gemini-3.8-flash", fallbackModel: "gemini-3.5-flash-lite", manualPrimary: false, manualFallback: false, onlyFree: false, models: ["gemini-3.8-flash", "gemini-3.5-pro", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.0-flash"] },
+    { id: "groq", name: "Groq (Быстрый)", enabled: true, apiKey: "", primaryModel: "llama-3.3-70b-versatile", fallbackModel: "llama-3.1-8b-instant", manualPrimary: false, manualFallback: false, onlyFree: false, models: ["llama-3.3-70b-versatile", "qwen-qwq-32b", "gemma2-9b-it", "llama-3.1-8b-instant"] },
+    { id: "openrouter", name: "OpenRouter (Ролевые)", enabled: true, apiKey: "", primaryModel: "deepseek/deepseek-chat-v3-0324:free", fallbackModel: "meta-llama/llama-3.3-70b-instruct:free", manualPrimary: false, manualFallback: false, onlyFree: true, models: ["deepseek/deepseek-chat-v3-0324:free", "meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen-2.5-72b-instruct:free", "mistralai/mistral-small-3.1-24b-instruct:free"] }
   ];
 
-  // Временные штрафы (не сохраняются навсегда, живут в сессии)
-  // Ключ: "providerId::modelName" -> { until: timestamp, reason: string }
-  const modelPenalties = {};
+  const penalties = {};
+  let lastMeta = null;
 
-  function injectAiStyles() {
-    if (document.getElementById("aiModuleStyles")) return;
-    const style = document.createElement("style");
-    style.id = "aiModuleStyles";
-    style.textContent = `
-      .ai-provider-card { background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
-      .ai-provider-card.disabled-card { opacity: 0.55; }
-      .ai-prov-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-      .ai-prov-title { font-size: 13px; font-weight: 700; color: var(--gold); display: flex; align-items: center; gap: 6px; }
-      .ai-prov-actions { display: flex; gap: 4px; align-items: center; }
-      .ai-mini-btn { background: var(--panel-light); border: 1px solid var(--border); color: var(--text); padding: 4px 7px; border-radius: 6px; font-size: 11px; cursor: pointer; }
-      .ai-mini-btn:disabled { opacity: 0.35; cursor: default; }
-      .ai-mini-btn.gold { border-color: var(--gold-dim); color: var(--gold); }
-      .ai-row-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-      .ai-field-wrap { display: flex; flex-direction: column; gap: 3px; }
-      .ai-field-head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--text-muted); }
-      .ai-edit-toggle { background: none; border: none; color: var(--accent-blue); font-size: 11px; cursor: pointer; padding: 0; }
-      .ai-status-line { font-size: 11px; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px; }
-      .ai-badge-ok { color: #2ecc71; }
-      .ai-badge-warn { color: #e67e22; }
-      .ai-checkbox-lbl { font-size: 11px; color: var(--text-muted); display: flex; align-items: center; gap: 5px; cursor: pointer; }
-    `;
-    document.head.appendChild(style);
+  function baseScore(name) {
+    const m = (name || "").toLowerCase();
+    let s = 50;
+    if (m.includes("deepseek-chat") || m.includes("deepseek-v3")) s += 45;
+    if (m.includes("hermes") || m.includes("mythomax") || m.includes("wizard") || m.includes("lumimaid") || m.includes("rocinante")) s += 42;
+    if (m.includes("pro") && !m.includes("prompt")) s += 40;
+    if (m.includes("70b") || m.includes("72b") || m.includes("large")) s += 38;
+    if (m.includes("claude") || m.includes("gpt-4o")) s += 36;
+    if (m.includes("gemini-3.8-flash") || m.includes("gemini-3.5-flash") || m.includes("gemini-2.5")) s += 34;
+    if (m.includes("qwen") && (m.includes("32b") || m.includes("2.5") || m.includes("3"))) s += 30;
+    if (m.includes("mistral") || m.includes("nemo") || m.includes("command-r")) s += 28;
+    if (m.includes("lite") || m.includes("mini") || m.includes("nano")) s -= 12;
+    if (m.includes("8b") || m.includes("7b") || m.includes("9b") || m.includes("3b") || m.includes("1b")) s -= 15;
+    if (m.includes("instant")) s -= 8;
+    return s;
+  }
+
+  function getScore(st, pid, m) {
+    return baseScore(m) + (((st && st.modelRatings) || {})[`${pid}::${m}`] || 0);
+  }
+
+  function sortModels(st, pid, list) {
+    return [...new Set(list)].sort((a, b) => (getScore(st, pid, b) - getScore(st, pid, a)) || a.localeCompare(b));
+  }
+
+  function getPenalty(pid, m) {
+    const e = penalties[`${pid}::${m}`];
+    if (!e) return null;
+    if (Date.now() >= e.until) { delete penalties[`${pid}::${m}`]; return null; }
+    return e;
+  }
+
+  function autoReplaceModel(st, pid, broken) {
+    const prov = window.ensureAiConfig(st).find(p => p.id === pid);
+    if (!prov) return;
+    const rat = st.modelRatings || {};
+    const pool = sortModels(st, pid, prov.models || []);
+    const pick = excl => pool.find(m => !excl.includes(m) && !getPenalty(pid, m) && (rat[`${pid}::${m}`] || 0) > DEMOTE_LIMIT);
+    let changed = false;
+
+    if (!prov.manualPrimary && prov.primaryModel === broken) {
+      if (prov.fallbackModel && prov.fallbackModel !== broken && !getPenalty(pid, prov.fallbackModel)) {
+        const old = prov.primaryModel;
+        prov.primaryModel = prov.fallbackModel;
+        prov.fallbackModel = pick([prov.primaryModel, old]) || old;
+        changed = true;
+      } else {
+        const next = pick([broken, prov.fallbackModel]);
+        if (next) { prov.primaryModel = next; changed = true; }
+      }
+    }
+    if (!prov.manualFallback && prov.fallbackModel === broken) {
+      const next = pick([broken, prov.primaryModel]);
+      if (next) { prov.fallbackModel = next; changed = true; }
+    }
+    if (changed) {
+      if (window.saveGame) window.saveGame();
+      const mod = document.getElementById("settingsModal");
+      if (mod && mod.classList.contains("open") && window.renderAiSettingsUI) window.renderAiSettingsUI(st);
+    }
+  }
+
+  function setPenalty(st, pid, m, reason) {
+    penalties[`${pid}::${m}`] = { until: Date.now() + PENALTY_MS, reason: (reason || "Сбой").slice(0, 55) };
+    if (st) autoReplaceModel(st, pid, m);
+  }
+
+  function filterModels(pid, ids, onlyFree) {
+    const ban = ["embed", "whisper", "tts", "audio", "speech", "imagen", "image", "vision", "dall-e", "flux", "diffusion", "moderation", "guard", "rerank", "aqa", "bison", "gecko", "coder", "codestral", "math", "deepresearch"];
+    return [...new Set(ids.filter(id => {
+      const l = id.toLowerCase();
+      if (ban.some(b => l.includes(b))) return false;
+      if (pid === "google" && !l.includes("gemini")) return false;
+      if (pid === "openrouter" && onlyFree && !l.endsWith(":free")) return false;
+      return true;
+    }))];
+  }
+
+  async function callApi(pid, key, model, sys, usr, maxT = 1000) {
+    if (pid === "google") {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(13000),
+        body: JSON.stringify({ contents: [{ parts: [{ text: sys + "
+
+Вмешательство игрока: " + usr }] }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: maxT, temperature: 0.85 } })
+      });
+      const d = await r.json();
+      if (d.error) throw new Error(d.error.message);
+      if (!d.candidates?.[0]?.content) throw new Error("Пустой ответ");
+      return d.candidates[0].content.parts[0].text;
+    }
+    const url = pid === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions";
+    const hdr = { "Content-Type": "application/json", "Authorization": "Bearer " + key };
+    if (pid === "openrouter") { hdr["HTTP-Referer"] = location.href; hdr["X-Title"] = "Chronicles of Gaze"; }
+    const body = { model, messages: [{ role: "system", content: sys }, { role: "user", content: usr }], max_tokens: maxT, temperature: 0.85 };
+    if (pid === "groq") body.response_format = { type: "json_object" };
+    const r = await fetch(url, { method: "POST", headers: hdr, signal: AbortSignal.timeout(15000), body: JSON.stringify(body) });
+    const d = await r.json();
+    if (d.error) throw new Error(d.error.message);
+    if (!d.choices?.[0]?.message) throw new Error("Пустой ответ");
+    return d.choices[0].message.content;
+  }
+
+  async function fetchModels(st, pid) {
+    const prov = window.ensureAiConfig(st).find(p => p.id === pid);
+    if (!prov || !prov.apiKey.trim()) return alert("Сначала вставь API-ключ.");
+    const el = document.getElementById(`aiStatus_${pid}`);
+    if (el) el.innerHTML = `<span class="ai-warn">⏳ Загрузка...</span>`;
+    try {
+      const key = prov.apiKey.trim();
+      let raw = [];
+      if (pid === "google") {
+        const d = await (await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(10000) })).json();
+        if (d.error) throw new Error(d.error.message);
+        raw = (d.models || []).filter(m => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes("generateContent")).map(m => (m.name || "").replace(/^models\//, ""));
+      } else {
+        const u = pid === "groq" ? "https://api.groq.com/openai/v1/models" : "https://openrouter.ai/api/v1/models";
+        const d = await (await fetch(u, { headers: { "Authorization": "Bearer " + key }, signal: AbortSignal.timeout(12000) })).json();
+        if (d.error) throw new Error(d.error.message);
+        raw = (d.data || []).map(m => m.id);
+      }
+      const clean = filterModels(pid, raw, prov.onlyFree);
+      if (!clean.length) throw new Error("Модели не найдены");
+      prov.models = sortModels(st, pid, clean);
+      if (!prov.manualPrimary && (!prov.models.includes(prov.primaryModel) || getPenalty(pid, prov.primaryModel))) prov.primaryModel = prov.models[0];
+      if (!prov.manualFallback && (!prov.models.includes(prov.fallbackModel) || getPenalty(pid, prov.fallbackModel))) prov.fallbackModel = prov.models[1] || prov.models[0];
+      if (window.saveGame) window.saveGame();
+      if (window.renderAiSettingsUI) window.renderAiSettingsUI(st);
+      const el2 = document.getElementById(`aiStatus_${pid}`);
+      if (el2) el2.innerHTML = `<span class="ai-ok">✓ Загружено: ${prov.models.length}</span>`;
+    } catch (e) {
+      if (el) el.innerHTML = `<span class="ai-warn">✕ ${e.message}</span>`;
+    }
+  }
+
+  async function testProvider(st, pid) {
+    const prov = window.ensureAiConfig(st).find(p => p.id === pid);
+    if (!prov || !prov.apiKey.trim()) return alert("Вставь API-ключ.");
+    const m = (prov.primaryModel || prov.models[0] || "").trim();
+    const el = document.getElementById(`aiStatus_${pid}`);
+    if (el) el.innerHTML = `<span class="ai-warn">⚡ Проверка ${m}...</span>`;
+    const t0 = performance.now();
+    try {
+      await callApi(pid, prov.apiKey.trim(), m, 'Ответь строго JSON: {"ok":true}', "Тест", 50);
+      delete penalties[`${pid}::${m}`];
+      if (el) el.innerHTML = `<span class="ai-ok">✓ ${m} (${Math.round(performance.now() - t0)} мс)</span>`;
+    } catch (e) {
+      setPenalty(st, pid, m, e.message);
+      if (el) el.innerHTML = `<span class="ai-warn">✕ ${m}: ${e.message}</span>`;
+    }
+  }
+
+  function rateLog(st, hero, idx, vote) {
+    const entry = hero.logs[idx];
+    if (!entry?.aiMeta) return;
+    window.ensureAiConfig(st);
+    const k = `${entry.aiMeta.providerId}::${entry.aiMeta.modelName}`;
+    const prev = entry.userRating || 0;
+    if (prev === 1) st.modelRatings[k] = (st.modelRatings[k] || 0) - 5;
+    if (prev === -1) st.modelRatings[k] = (st.modelRatings[k] || 0) + 10;
+    entry.userRating = prev === vote ? 0 : vote;
+    if (entry.userRating === 1) st.modelRatings[k] = (st.modelRatings[k] || 0) + 5;
+    if (entry.userRating === -1) {
+      st.modelRatings[k] = (st.modelRatings[k] || 0) - 10;
+      if (st.modelRatings[k] <= DEMOTE_LIMIT) autoReplaceModel(st, entry.aiMeta.providerId, entry.aiMeta.modelName);
+    }
+    if (window.saveGame) window.saveGame();
+    if (window.renderStory) window.renderStory();
+  }
+
+  function initTapRating() {
+    const s = document.createElement("style");
+    s.textContent = `.msg.rateable{cursor:pointer}.msg-rb{float:right;font-size:11px;margin-left:6px}.msg-rbar{margin-top:8px;padding-top:6px;border-top:1px dashed var(--border);display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;color:var(--text-muted)}.rbtn{background:var(--panel-light);border:1px solid var(--border);color:var(--text);padding:4px 9px;border-radius:6px;font-size:12px;cursor:pointer}.rbtn.lk{border-color:#2ecc71;color:#2ecc71}.rbtn.dl{border-color:#e74c3c;color:#e74c3c}`;
+    document.head.appendChild(s);
+
+    const feed = document.getElementById("storyFeed");
+    if (!feed) return;
+    const sync = () => {
+      const st = window.state;
+      const hero = st?.heroes?.find(h => h.id === st.activeHeroId) || st?.heroes?.[0];
+      if (!hero) return;
+      feed.querySelectorAll(".msg").forEach((node, idx) => {
+        const entry = hero.logs[idx];
+        if (!entry) return;
+        if (!entry.aiMeta && lastMeta && (entry.type === "world" || entry.type === "hero-thought")) entry.aiMeta = { ...lastMeta };
+        if (!entry.aiMeta || node.dataset.rb === "1") return;
+        node.dataset.rb = "1";
+        node.classList.add("rateable");
+        if (entry.userRating) {
+          const b = document.createElement("span");
+          b.className = "msg-rb";
+          b.textContent = entry.userRating === 1 ? "👍" : "👎";
+          node.insertBefore(b, node.firstChild);
+        }
+        node.onclick = e => {
+          if (e.target.closest(".rbtn")) return;
+          const old = node.querySelector(".msg-rbar");
+          if (old) return old.remove();
+          feed.querySelectorAll(".msg-rbar").forEach(x => x.remove());
+          const bar = document.createElement("div");
+          bar.className = "msg-rbar";
+          bar.innerHTML = `<span>🎭 ${entry.aiMeta.modelName}</span><div style="display:flex;gap:6px"><button type="button" class="rbtn ${entry.userRating === 1 ? "lk" : ""}" data-v="1">👍 Хорошо</button><button type="button" class="rbtn ${entry.userRating === -1 ? "dl" : ""}" data-v="-1">👎 Плохо</button></div>`;
+          bar.querySelectorAll(".rbtn").forEach(b => b.onclick = ev => { ev.stopPropagation(); rateLog(st, hero, idx, +b.dataset.v); });
+          node.appendChild(bar);
+        };
+      });
+      lastMeta = null;
+    };
+    new MutationObserver(sync).observe(feed, { childList: true });
+    sync();
   }
 
   window.ensureAiConfig = function(st) {
-    if (!st.aiProviders || !Array.isArray(st.aiProviders) || st.aiProviders.length === 0) {
-      st.aiProviders = JSON.parse(JSON.stringify(DEFAULT_PROVIDERS));
-      const g = st.aiProviders.find(p => p.id === "google");
-      const gr = st.aiProviders.find(p => p.id === "groq");
-      const or = st.aiProviders.find(p => p.id === "openrouter");
-      if (g && st.apiKey) g.apiKey = st.apiKey;
-      if (g && st.model) {
-        g.primaryModel = st.model;
-        if (!g.models.includes(st.model)) g.models.unshift(st.model);
-      }
-      if (gr && st.groqKey) gr.apiKey = st.groqKey;
-      if (or && st.orKey) or.apiKey = st.orKey;
+    if (typeof st.literaryPriority === "undefined") st.literaryPriority = true;
+    if (!st.modelRatings) st.modelRatings = {};
+    if (!Array.isArray(st.aiProviders) || !st.aiProviders.length) {
+      st.aiProviders = JSON.parse(JSON.stringify(DEFAULTS));
+      const g = st.aiProviders[0], gr = st.aiProviders[1], or = st.aiProviders[2];
+      if (st.apiKey) g.apiKey = st.apiKey;
+      if (st.model) { g.primaryModel = st.model; if (!g.models.includes(st.model)) g.models.unshift(st.model); }
+      if (st.groqKey) gr.apiKey = st.groqKey;
+      if (st.orKey) or.apiKey = st.orKey;
     }
     return st.aiProviders;
   };
 
-  window.hasAnyActiveAiKey = function(st) {
-    const list = window.ensureAiConfig(st);
-    return list.some(p => p.enabled && p.apiKey && p.apiKey.trim().length > 0);
-  };
+  window.hasAnyActiveAiKey = st => window.ensureAiConfig(st).some(p => p.enabled && p.apiKey?.trim());
+  window.clearAllAiPenalties = st => { Object.keys(penalties).forEach(k => delete penalties[k]); if (st && window.renderAiSettingsUI) window.renderAiSettingsUI(st); };
 
-  function getPenalty(providerId, modelName) {
-    const key = `${providerId}::${modelName}`;
-    const entry = modelPenalties[key];
-    if (!entry) return null;
-    if (Date.now() >= entry.until) {
-      delete modelPenalties[key];
-      return null;
-    }
-    return entry;
-  }
-
-  function setPenalty(providerId, modelName, reason) {
-    const key = `${providerId}::${modelName}`;
-    modelPenalties[key] = {
-      until: Date.now() + PENALTY_DURATION_MS,
-      reason: (reason || "Ошибка").slice(0, 60)
-    };
-  }
-
-  window.clearAllAiPenalties = function(st) {
-    Object.keys(modelPenalties).forEach(k => delete modelPenalties[k]);
-    if (st) window.renderAiSettingsUI(st);
-  };
-
-  function filterTextModels(providerId, rawIds, onlyFree) {
-    const bannedSubstrings = [
-      "embed", "embedding", "whisper", "tts", "audio", "speech",
-      "imagen", "image", "vision-only", "dall-e", "flux", "stable-diffusion",
-      "moderation", "guard", "rerank", "aqa", "bison", "gecko"
-    ];
-
-    let filtered = rawIds.filter(id => {
-      const low = id.toLowerCase();
-      if (bannedSubstrings.some(bad => low.includes(bad))) return false;
-      if (providerId === "google" && !low.includes("gemini")) return false;
-      if (providerId === "openrouter" && onlyFree && !low.endsWith(":free")) return false;
-      return true;
-    });
-
-    filtered = [...new Set(filtered)];
-    filtered.sort((a, b) => a.localeCompare(b));
-    return filtered;
-  }
-
-  async function fetchModelsForProvider(st, providerId) {
-    const list = window.ensureAiConfig(st);
-    const prov = list.find(p => p.id === providerId);
-    if (!prov) return;
-
-    const key = (prov.apiKey || "").trim();
-    if (!key) {
-      alert(`Сначала вставь API-ключ для ${prov.name}.`);
-      return;
-    }
-
-    const statusEl = document.getElementById(`aiStatus_${providerId}`);
-    if (statusEl) statusEl.innerHTML = `<span class="ai-badge-warn">⏳ Загрузка списка моделей...</span>`;
-
-    try {
-      let rawIds = [];
-      if (providerId === "google") {
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`, {
-          signal: AbortSignal.timeout(10000)
-        });
-        const data = await res.json();
-        if (data.error) throw new Error(data.error.message);
-        rawIds = (data.models || [])
-          .filter(m => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes("generateContent"))
-          .map(m => (m.name || "").replace(/^models\//, ""));
-      } else if (providerId === "groq") {
-        const res = await fetch("https://api.groq.com/openai/v1/models", {
-          headers: { "Authorization": "Bearer " + key },
-          signal: AbortSignal.timeout(10000)
-        });
-        const data = await res.json();
-        if (data.error) throw new Error(data.error.message);
-        rawIds = (data.data || []).map(m => m.id);
-      } else if (providerId === "openrouter") {
-        const res = await fetch("https://openrouter.ai/api/v1/models", {
-          headers: { "Authorization": "Bearer " + key },
-          signal: AbortSignal.timeout(12000)
-        });
-        const data = await res.json();
-        if (data.error) throw new Error(data.error.message);
-        rawIds = (data.data || []).map(m => m.id);
-      }
-
-      const cleanModels = filterTextModels(providerId, rawIds, prov.onlyFree);
-      if (cleanModels.length === 0) {
-        throw new Error(prov.onlyFree ? "Бесплатные модели не найдены (сними галочку :free)" : "Текстовые модели не найдены");
-      }
-
-      prov.models = cleanModels;
-      if (!prov.manualPrimary && !cleanModels.includes(prov.primaryModel)) {
-        prov.primaryModel = cleanModels[0];
-      }
-      if (!prov.manualFallback && !cleanModels.includes(prov.fallbackModel)) {
-        prov.fallbackModel = cleanModels[1] || cleanModels[0];
-      }
-
-      if (typeof window.saveGame === "function") window.saveGame();
-      window.renderAiSettingsUI(st);
-      const updatedStatus = document.getElementById(`aiStatus_${providerId}`);
-      if (updatedStatus) {
-        updatedStatus.innerHTML = `<span class="ai-badge-ok">✓ Загружено моделей: ${cleanModels.length}</span>`;
-      }
-    } catch (e) {
-      if (statusEl) {
-        statusEl.innerHTML = `<span class="ai-badge-warn">✕ Ошибка: ${e.message}</span>`;
-      }
-    }
-  }
-
-  async function callSingleModel(providerId, apiKey, modelName, sysPrompt, userPrompt, maxTokens = 1000) {
-    if (providerId === "google") {
-      const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(modelName) + ":generateContent?key=" + encodeURIComponent(apiKey);
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(13000),
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: sysPrompt + "\n\nВмешательство игрока: " + userPrompt }] }],
-          generationConfig: { responseMimeType: "application/json", maxOutputTokens: maxTokens }
-        })
-      });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error.message);
-      if (!data.candidates || !data.candidates[0] || !data.candidates[0].content) throw new Error("Пустой ответ от модели");
-      return data.candidates[0].content.parts[0].text;
-    }
-
-    if (providerId === "groq") {
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": "Bearer " + apiKey
-        },
-        signal: AbortSignal.timeout(13000),
-        body: JSON.stringify({
-          model: modelName,
-          messages: [
-            { role: "system", content: sysPrompt },
-            { role: "user", content: userPrompt }
-          ],
-          response_format: { type: "json_object" },
-          max_tokens: maxTokens
-        })
-      });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error.message);
-      if (!data.choices || !data.choices[0]) throw new Error("Пустой ответ Groq");
-      return data.choices[0].message.content;
-    }
-
-    if (providerId === "openrouter") {
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": "Bearer " + apiKey,
-          "HTTP-Referer": location.href,
-          "X-Title": "Chronicles of Gaze"
-        },
-        signal: AbortSignal.timeout(15000),
-        body: JSON.stringify({
-          model: modelName,
-          messages: [
-            { role: "system", content: sysPrompt },
-            { role: "user", content: userPrompt }
-          ],
-          max_tokens: maxTokens
-        })
-      });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error.message);
-      if (!data.choices || !data.choices[0]) throw new Error("Пустой ответ OpenRouter");
-      return data.choices[0].message.content;
-    }
-
-    throw new Error("Неизвестный провайдер: " + providerId);
-  }
-
-  async function testProviderConnection(st, providerId) {
-    const list = window.ensureAiConfig(st);
-    const prov = list.find(p => p.id === providerId);
-    if (!prov || !prov.apiKey.trim()) {
-      alert("Вставь API-ключ для проверки.");
-      return;
-    }
-    const statusEl = document.getElementById(`aiStatus_${providerId}`);
-    const modelToTest = (prov.primaryModel || prov.models[0] || "").trim();
-    if (!modelToTest) {
-      alert("Не выбрана модель.");
-      return;
-    }
-
-    if (statusEl) statusEl.innerHTML = `<span class="ai-badge-warn">⚡ Проверка ${modelToTest}...</span>`;
-    const t0 = performance.now();
-    try {
-      await callSingleModel(
-        providerId,
-        prov.apiKey.trim(),
-        modelToTest,
-        'Ответь строго JSON: {"ok":true}',
-        "Тест связи",
-        60
-      );
-      const ms = Math.round(performance.now() - t0);
-      delete modelPenalties[`${providerId}::${modelToTest}`];
-      if (statusEl) statusEl.innerHTML = `<span class="ai-badge-ok">✓ ${modelToTest} ответила за ${ms} мс</span>`;
-    } catch (e) {
-      setPenalty(providerId, modelToTest, e.message);
-      if (statusEl) statusEl.innerHTML = `<span class="ai-badge-warn">✕ Сбой (${modelToTest}): ${e.message}</span>`;
-    }
-  }
-
-  window.executeCascadeAiTurn = async function(st, sysPrompt, userPrompt) {
-    const providers = window.ensureAiConfig(st);
-    const normalQueue = [];
-    const penalizedQueue = [];
-
-    providers.forEach(prov => {
-      if (!prov.enabled || !prov.apiKey || !prov.apiKey.trim()) return;
-      const key = prov.apiKey.trim();
-      const candidates = [...new Set([prov.primaryModel, prov.fallbackModel].map(m => (m || "").trim()).filter(Boolean))];
-
-      candidates.forEach(modelName => {
-        const item = { providerId: prov.id, providerName: prov.name, apiKey: key, modelName };
-        if (getPenalty(prov.id, modelName)) {
-          penalizedQueue.push(item);
-        } else {
-          normalQueue.push(item);
-        }
+  window.executeCascadeAiTurn = async function(st, sys, usr) {
+    const okQ = [], penQ = [];
+    window.ensureAiConfig(st).forEach(p => {
+      if (!p.enabled || !p.apiKey?.trim()) return;
+      [...new Set([p.primaryModel, p.fallbackModel].map(x => (x || "").trim()).filter(Boolean))].forEach(m => {
+        const item = { pid: p.id, pname: p.name, key: p.apiKey.trim(), m, score: getScore(st, p.id, m) };
+        (getPenalty(p.id, m) ? penQ : okQ).push(item);
       });
     });
-
-    const executionPlan = normalQueue.length > 0 ? [...normalQueue, ...penalizedQueue.slice(0, 1)] : penalizedQueue;
-    const errorsLog = [];
-
-    for (const step of executionPlan) {
+    if (st.literaryPriority) {
+      okQ.sort((a, b) => b.score - a.score);
+      penQ.sort((a, b) => b.score - a.score);
+    }
+    const plan = okQ.length ? [...okQ, ...penQ.slice(0, 1)] : penQ;
+    const errs = [];
+    for (const s of plan) {
       try {
-        const rawText = await callSingleModel(step.providerId, step.apiKey, step.modelName, sysPrompt, userPrompt, 1000);
-        delete modelPenalties[`${step.providerId}::${step.modelName}`];
-        return { ok: true, rawText, used: `${step.providerName} (${step.modelName})` };
+        const rawText = await callApi(s.pid, s.key, s.m, sys, usr, 1000);
+        delete penalties[`${s.pid}::${s.m}`];
+        lastMeta = { providerId: s.pid, providerName: s.pname, modelName: s.m };
+        return { ok: true, rawText, used: `${s.pname} (${s.m})` };
       } catch (e) {
-        setPenalty(step.providerId, step.modelName, e.message);
-        errorsLog.push(`[${step.providerName}/${step.modelName}]: ${e.message}`);
+        setPenalty(st, s.pid, s.m, e.message);
+        errs.push(`[${s.pname}/${s.m}]: ${e.message}`);
       }
     }
-
-    return { ok: false, errorsLog };
+    return { ok: false, errorsLog: errs };
   };
 
-  function buildModelSelectorHtml(prov, slotType, idx) {
-    const isPrimary = slotType === "primary";
-    const currentVal = isPrimary ? prov.primaryModel : prov.fallbackModel;
-    const isManual = isPrimary ? prov.manualPrimary : prov.manualFallback;
-    const labelText = isPrimary ? "Основная модель:" : "Резервная модель:";
-
-    const optionsList = [...new Set([currentVal, ...(prov.models || [])].filter(Boolean))];
-    const optionsHtml = optionsList.map(m =>
-      `<option value="${m.replace(/"/g, "&quot;")}" ${m === currentVal ? "selected" : ""}>${m}</option>`
-    ).join("");
-
-    return `
-      <div class="ai-field-wrap">
-        <div class="ai-field-head">
-          <span>${labelText}</span>
-          <button type="button" class="ai-edit-toggle" data-action="toggleManual" data-idx="${idx}" data-slot="${slotType}">
-            ${isManual ? "📋 Из списка" : "✎ Вручную"}
-          </button>
-        </div>
-        ${isManual
-          ? `<input type="text" class="ai-model-input" data-idx="${idx}" data-slot="${slotType}" autocomplete="off" value="${(currentVal || "").replace(/"/g, "&quot;")}" placeholder="Имя модели...">`
-          : `<select class="ai-model-select" data-idx="${idx}" data-slot="${slotType}">${optionsHtml}</select>`
-        }
-      </div>`;
-  }
-
-  window.renderAiSettingsUI = function(st) {
-    injectAiStyles();
-    const container = document.getElementById("aiProvidersContainer");
-    if (!container) return;
-
-    const providers = window.ensureAiConfig(st);
-    container.innerHTML = "";
-
-    const activePenaltiesCount = Object.keys(modelPenalties).filter(k => {
-      const [pid, m] = k.split("::");
-      return Boolean(getPenalty(pid, m));
-    }).length;
-
-    if (activePenaltiesCount > 0) {
-      const warnBar = document.createElement("div");
-      warnBar.style.cssText = "display:flex; justify-content:space-between; align-items:center; background:rgba(230,126,34,0.12); border:1px solid #e67e22; border-radius:8px; padding:6px 10px; font-size:11px; color:#f39c12;";
-      warnBar.innerHTML = `
-        <span>⏳ Моделей в карантине: ${activePenaltiesCount}</span>
-        <button type="button" class="ai-mini-btn" id="clearPenaltiesBtn">Сбросить штрафы</button>
-      `;
-      container.appendChild(warnBar);
-      warnBar.querySelector("#clearPenaltiesBtn").onclick = () => window.clearAllAiPenalties(st);
-    }
-
-    providers.forEach((prov, idx) => {
-      const card = document.createElement("div");
-      card.className = `ai-provider-card ${prov.enabled ? "" : "disabled-card"}`;
-
-      const pen1 = getPenalty(prov.id, prov.primaryModel);
-      const pen2 = getPenalty(prov.id, prov.fallbackModel);
-      let statusHtml = `<span class="ai-badge-ok">● Готов к работе</span>`;
-      if (!prov.apiKey) statusHtml = `<span>Ключ не указан</span>`;
-      else if (pen1) {
-        const minsLeft = Math.max(1, Math.ceil((pen1.until - Date.now()) / 60000));
-        statusHtml = `<span class="ai-badge-warn">⏳ Основная в штрафе (${minsLeft} мин.): ${pen1.reason}</span>`;
-      } else if (pen2) {
-        const minsLeft = Math.max(1, Math.ceil((pen2.until - Date.now()) / 60000));
-        statusHtml = `<span class="ai-badge-warn">⏳ Резерв в штрафе (${minsLeft} мин.)</span>`;
-      }
-
-      card.innerHTML = `
-        <div class="ai-prov-head">
-          <div class="ai-prov-title">
-            <input type="checkbox" data-action="toggleEnable" data-idx="${idx}" ${prov.enabled ? "checked" : ""}>
-            <span>#${idx + 1} ${prov.name}</span>
-          </div>
-          <div class="ai-prov-actions">
-            <button type="button" class="ai-mini-btn" data-action="moveUp" data-idx="${idx}" ${idx === 0 ? "disabled" : ""} title="Выше по приоритету">▲</button>
-            <button type="button" class="ai-mini-btn" data-action="moveDown" data-idx="${idx}" ${idx === providers.length - 1 ? "disabled" : ""} title="Ниже по приоритету">▼</button>
-            <button type="button" class="ai-mini-btn gold" data-action="fetchModels" data-id="${prov.id}" title="Загрузить список моделей по ключу">🔄 Модели</button>
-            <button type="button" class="ai-mini-btn" data-action="testProv" data-id="${prov.id}" title="Проверить связь">⚡ Тест</button>
-          </div>
-        </div>
-        <div>
-          <input type="text" class="secret-field ai-key-input" data-idx="${idx}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" value="${(prov.apiKey || "").replace(/"/g, "&quot;")}" placeholder="Вставь API-ключ...">
-        </div>
-        <div class="ai-row-2col">
-          ${buildModelSelectorHtml(prov, "primary", idx)}
-          ${buildModelSelectorHtml(prov, "fallback", idx)}
-        </div>
-        <div class="ai-status-line">
-          <span id="aiStatus_${prov.id}">${statusHtml}</span>
-          ${prov.id === "openrouter" ? `
-            <label class="ai-checkbox-lbl">
-              <input type="checkbox" data-action="toggleFree" data-idx="${idx}" ${prov.onlyFree ? "checked" : ""}>
-              Только :free
-            </label>
-          ` : ""}
-        </div>
-      `;
-      container.appendChild(card);
-    });
-
-    container.querySelectorAll(".ai-key-input").forEach(inp => {
-      inp.addEventListener("input", e => {
-        const i = Number(e.target.dataset.idx);
-        providers[i].apiKey = e.target.value.trim();
-      });
-    });
-
-    container.querySelectorAll(".ai-model-select, .ai-model-input").forEach(el => {
-      const evtName = el.tagName === "SELECT" ? "change" : "input";
-      el.addEventListener(evtName, e => {
-        const i = Number(e.target.dataset.idx);
-        const slot = e.target.dataset.slot;
-        if (slot === "primary") providers[i].primaryModel = e.target.value.trim();
-        else providers[i].fallbackModel = e.target.value.trim();
-      });
-    });
-
-    container.querySelectorAll("[data-action]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const action = btn.dataset.action;
-        const i = Number(btn.dataset.idx);
-        const id = btn.dataset.id;
-
-        if (action === "toggleEnable") {
-          providers[i].enabled = btn.checked;
-          window.renderAiSettingsUI(st);
-        } else if (action === "toggleFree") {
-          providers[i].onlyFree = btn.checked;
-          if (providers[i].apiKey) fetchModelsForProvider(st, providers[i].id);
-        } else if (action === "moveUp" && i > 0) {
-          const tmp = providers[i - 1];
-          providers[i - 1] = providers[i];
-          providers[i] = tmp;
-          window.renderAiSettingsUI(st);
-        } else if (action === "moveDown" && i < providers.length - 1) {
-          const tmp = providers[i + 1];
-          providers[i + 1] = providers[i];
-          providers[i] = tmp;
-          window.renderAiSettingsUI(st);
-        } else if (action === "toggleManual") {
-          const slot = btn.dataset.slot;
-          if (slot === "primary") providers[i].manualPrimary = !providers[i].manualPrimary;
-          else providers[i].manualFallback = !providers[i].manualFallback;
-          window.renderAiSettingsUI(st);
-        } else if (action === "fetchModels") {
-          fetchModelsForProvider(st, id);
-        } else if (action === "testProv") {
-          testProviderConnection(st, id);
-        }
-      });
-    });
+  window.AiCore = {
+    getScore, sortModels, getPenalty, fetchModels, testProvider,
+    getPenaltyCount: () => Object.keys(penalties).filter(k => getPenalty(...k.split("::"))).length
   };
+
+  document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", initTapRating) : initTapRating();
 })();
