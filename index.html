@@ -165,12 +165,16 @@
       </select>
     </div>
     <div>
-      <label>API-ключ (OpenRouter) — необязательно:</label>
-      <input type="password" id="apiKeyInput" placeholder="sk-or-v1-...">
+      <label>API-ключ Google AI Studio:</label>
+      <input type="password" id="apiKeyInput" placeholder="AQ... или AIza...">
     </div>
     <div>
-      <label>Модель ИИ:</label>
+      <label>Модель ИИ (Google):</label>
       <input type="text" id="modelInput" value="gemini-3.8-flash">
+    </div>
+    <div>
+      <label>Запасной ключ (Groq gsk_... или OpenRouter sk-or-...):</label>
+      <input type="password" id="backupKeyInput" placeholder="gsk_... или sk-or-v1-...">
     </div>
     <div class="modal-actions">
       <button class="send-btn" style="padding:8px 14px;" onclick="saveSettings(); closeModal('settingsModal');">Готово</button>
@@ -180,7 +184,7 @@
 <script>
 const state = {
   year: 1, day: 1, hourOfDay: 6, eraName: "Эпоха Рассвета",
-  willMode: "reforge", apiKey: "", model: "gemini-3.5-flash-lite",
+  willMode: "reforge", apiKey: "", backupKey: "", model: "gemini-3.8-flash",
   activeHeroId: "h1", actionMode: "dialog",
   heroes: [{
     id: "h1", name: "Вейн", age: 24, archetype: "Осторожный следопыт",
@@ -205,7 +209,7 @@ function renderHeader() {
   const periods = { 6: "Утро", 12: "День", 18: "Вечер", 0: "Ночь" };
   const hStr = String(state.hourOfDay).padStart(2, '0') + ":00";
   document.getElementById("worldTimeDisplay").textContent = `Год ${state.year}, День ${state.day} • ${periods[state.hourOfDay] || "День"} (${hStr})`;
-  document.getElementById("worldEraDisplay").textContent = `${state.eraName} • ${state.apiKey ? "Онлайн-ИИ подключен" : "Офлайн-песочница"}`;
+  document.getElementById("worldEraDisplay").textContent = `${state.eraName} • ${(state.apiKey || state.backupKey) ? "Онлайн-ИИ подключен" : "Офлайн-песочница"}`;
 }
 
 function renderThreads() {
@@ -333,7 +337,7 @@ async function handlePlayerAction() {
   else if (state.actionMode === "whisper") hero.logs.push({ type: "god", time: clk, text: `[Внушение]: ${text}` });
 
   renderAll();
-  if (state.apiKey) await generateOnlineTurn(hero, text, state.actionMode);
+  if (state.apiKey || state.backupKey) await generateOnlineTurn(hero, text, state.actionMode);
   else generateOfflineTurn(hero, text, state.actionMode);
   renderAll();
 }
@@ -388,59 +392,89 @@ async function generateOnlineTurn(hero, playerText, mode) {
 {"hero_thought":"мысли героя в ответ игроку или пусто","scene_text":"описание действий героя и мира вокруг (2-3 предложения на русском)","minutes_spent":10,"dissonance_damage":0,"new_location":{"name":"","is_rumor":true,"temporary":false},"new_npc":{"name":"","archetype":""}}`;
 
   const primaryModel = document.getElementById("modelInput").value.trim() || "gemini-3.8-flash";
-  const modelsQueue = [...new Set([primaryModel, "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"])];
+  const modelsQueue = [...new Set([primaryModel, "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.0-flash"])];
   let success = false;
   let errorsLog = [];
 
-  for (const modelName of modelsQueue) {
+  if (state.apiKey) {
+    for (const modelName of modelsQueue) {
+      try {
+        const url = "https://generativelanguage.googleapis.com/v1beta/models/" + modelName + ":generateContent?key=" + state.apiKey;
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(12000),
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: sys + "\n\nВмешательство игрока: " + (playerText || "Наблюдение без вмешательства.") }] }],
+            generationConfig: { responseMimeType: "application/json", maxOutputTokens: 1000 }
+          })
+        });
+        const data = await res.json();
+        if (data.error) throw new Error(data.error.message);
+        if (!data.candidates || !data.candidates[0]) throw new Error("Пустой ответ от модели");
+
+        applyAiJson(hero, data.candidates[0].content.parts[0].text);
+        success = true;
+        break;
+      } catch (e) {
+        errorsLog.push("[" + modelName + "]: " + e.message);
+      }
+    }
+  }
+
+  if (!success && state.backupKey) {
     try {
-      const url = "https://generativelanguage.googleapis.com/v1beta/models/" + modelName + ":generateContent?key=" + state.apiKey;
-      const res = await fetch(url, {
+      const isGroq = state.backupKey.startsWith("gsk_");
+      const bUrl = isGroq ? "https://api.groq.com/openai/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions";
+      const bModel = isGroq ? "llama-3.3-70b-versatile" : "deepseek/deepseek-chat-v3-0324:free";
+      const bRes = await fetch(bUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + state.backupKey },
         signal: AbortSignal.timeout(12000),
         body: JSON.stringify({
-          contents: [{ parts: [{ text: sys + "\n\nВмешательство игрока: " + (playerText || "Наблюдение без вмешательства.") }] }],
-          generationConfig: { responseMimeType: "application/json", maxOutputTokens: 1000 }
+          model: bModel,
+          messages: [{ role: "system", content: sys }, { role: "user", content: playerText || "Наблюдение без вмешательства." }],
+          response_format: { type: "json_object" }
         })
       });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error.message);
-      if (!data.candidates || !data.candidates[0]) throw new Error("Пустой ответ от модели");
-
-      const raw = data.candidates[0].content.parts[0].text.replace(/```json|```/g, "").trim();
-      const p = JSON.parse(raw);
-
-      if (p.hero_thought && p.hero_thought.trim()) {
-        hero.logs.push({ type: "hero-thought", text: `💭 ${hero.name}: «${p.hero_thought}»` });
-      }
-      hero.logs.push({ type: "world", text: p.scene_text });
-      hero.minutesSpentInTurn = Math.min(360, hero.minutesSpentInTurn + (p.minutes_spent || 15));
-
-      if (p.dissonance_damage > 0 && state.willMode !== "absolute" && !(state.willMode === "prophet" && hero.isProphet)) {
-        hero.plasticity = Math.max(0, hero.plasticity - p.dissonance_damage);
-        hero.logs.push({ type: "system", text: `Диссонанс! Устойчивость старого «Я»: ${hero.plasticity}%.` });
-        if (hero.plasticity === 0) {
-          hero.coreTraits = ["Перекованный волей Бога"]; hero.plasticity = 100;
-          hero.logs.push({ type: "system", text: `⚡ ПЕРЕКОВКА ЛИЧНОСТИ! Характер ${hero.name} полностью изменился!` });
-        }
-      }
-      if (p.new_location && p.new_location.name) discoverNewLocation(hero, p.new_location.name, "city", p.new_location.is_rumor, p.new_location.temporary);
-      if (p.new_npc && p.new_npc.name) hero.encounteredInScene.push({ name: p.new_npc.name, archetype: p.new_npc.archetype || "Путник" });
-
+      const bData = await bRes.json();
+      if (bData.error) throw new Error(bData.error.message);
+      applyAiJson(hero, bData.choices[0].message.content);
       success = true;
-      break;
     } catch (e) {
-      errorsLog.push("[" + modelName + "]: " + e.message);
+      errorsLog.push("[Backup]: " + e.message);
     }
   }
 
   if (!success) {
-    hero.logs.push({ type: "system", text: "Ошибки моделей: " + errorsLog.join(" | ") });
+    hero.logs.push({ type: "system", text: "ИИ не ответил (попробуй отправить снова): " + errorsLog.join(" | ") });
+    document.getElementById("playerInput").value = playerText;
   }
   btn.textContent = "Послать";
   btn.disabled = false;
   saveGame();
+}
+
+function applyAiJson(hero, rawText) {
+  const raw = rawText.replace(/```json|```/g, "").trim();
+  const p = JSON.parse(raw);
+
+  if (p.hero_thought && p.hero_thought.trim()) {
+    hero.logs.push({ type: "hero-thought", text: `💭 ${hero.name}: «${p.hero_thought}»` });
+  }
+  hero.logs.push({ type: "world", text: p.scene_text });
+  hero.minutesSpentInTurn = Math.min(360, hero.minutesSpentInTurn + (p.minutes_spent || 15));
+
+  if (p.dissonance_damage > 0 && state.willMode !== "absolute" && !(state.willMode === "prophet" && hero.isProphet)) {
+    hero.plasticity = Math.max(0, hero.plasticity - p.dissonance_damage);
+    hero.logs.push({ type: "system", text: `Диссонанс! Устойчивость старого «Я»: ${hero.plasticity}%.` });
+    if (hero.plasticity === 0) {
+      hero.coreTraits = ["Перекованный волей Бога"]; hero.plasticity = 100;
+      hero.logs.push({ type: "system", text: `⚡ ПЕРЕКОВКА ЛИЧНОСТИ! Характер ${hero.name} полностью изменился!` });
+    }
+  }
+  if (p.new_location && p.new_location.name) discoverNewLocation(hero, p.new_location.name, "city", p.new_location.is_rumor, p.new_location.temporary);
+  if (p.new_npc && p.new_npc.name) hero.encounteredInScene.push({ name: p.new_npc.name, archetype: p.new_npc.archetype || "Путник" });
 }
 
 function discoverNewLocation(hero, name, type, isRumor, temporary) {
@@ -497,7 +531,8 @@ function closeModal(id) { document.getElementById(id).classList.remove("open"); 
 function saveSettings() {
   state.willMode = document.getElementById("willModeSelect").value;
   state.apiKey = document.getElementById("apiKeyInput").value.trim();
-  state.model = document.getElementById("modelInput").value.trim() || "gemini-3.5-flash-lite";
+  state.backupKey = document.getElementById("backupKeyInput").value.trim();
+  state.model = document.getElementById("modelInput").value.trim() || "gemini-3.8-flash";
   saveGame(); renderAll();
 }
 
@@ -512,7 +547,8 @@ function loadGame() {
       Object.assign(state, JSON.parse(saved));
       document.getElementById("willModeSelect").value = state.willMode || "reforge";
       document.getElementById("apiKeyInput").value = state.apiKey || "";
-      document.getElementById("modelInput").value = state.model || "gemini-3.5-flash-lite";
+      document.getElementById("backupKeyInput").value = state.backupKey || "";
+      document.getElementById("modelInput").value = state.model || "gemini-3.8-flash";
     }
   } catch (e) {}
 }
@@ -520,9 +556,10 @@ function loadGame() {
 function resetWorld() {
   if (confirm("Удалить текущий мир и начать заново? (API-ключ сохранится)")) {
     const savedKey = state.apiKey;
+    const savedBackup = state.backupKey;
     const savedModel = state.model;
     localStorage.removeItem("godsim_save_v1");
-    localStorage.setItem("godsim_save_v1", JSON.stringify({ apiKey: savedKey, model: savedModel }));
+    localStorage.setItem("godsim_save_v1", JSON.stringify({ apiKey: savedKey, backupKey: savedBackup, model: savedModel }));
     location.reload();
   }
 }
