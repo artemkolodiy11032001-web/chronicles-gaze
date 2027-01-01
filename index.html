@@ -1,171 +1,152 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<link rel="manifest" href="manifest.json">
-<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});</script>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#12100e">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="mobile-web-app-capable" content="yes">
-<title>Хроники Взора 2.0</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <link rel="manifest" href="manifest.json">
+  <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});</script>
+  <title>Хроники Взора 2.0</title>
   <script>
-window.onerror = function(msg, url, line) {
-  setTimeout(function() {
-    var f = document.getElementById("storyFeed");
-    if (f) f.innerHTML += '<div style="color:#ff6b6b;padding:8px;border:1px solid red;margin:6px;font-size:12px;">ОШИБКА: ' + msg + ' (' + (url||'').split('/').pop() + ':' + line + ')</div>';
-  }, 300);
-};
+  window.onerror = function(msg, url, line) {
+    setTimeout(function() {
+      var f = document.getElementById("storyFeed");
+      if (f) f.innerHTML += '<div style="color:#ff6b6b;padding:8px;border:1px solid red;margin:6px;font-size:12px;">ОШИБКА: ' + msg + ' (' + (url||'').split('/').pop() + ':' + line + ')</div>';
+    }, 300);
+  };
   </script>
-<link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <div>
-    <div class="world-time" id="worldTimeDisplay">Год 1, День 1 • 08:00</div>
-    <div class="world-sub" id="worldSubDisplay">Загрузка мира...</div>
+  <div class="header-top">
+    <div>
+      <h1 id="worldTimeDisplay">Год 1, День 1 • 08:00</h1>
+      <div class="sub" id="worldSubDisplay">Загрузка мира...</div>
+    </div>
+    <div class="btn-row">
+      <button class="btn-small" id="fontScaleQuickBtn" onclick="cycleFontScale()">Аа 100%</button>
+      <button class="btn-small" id="undoBtn" onclick="undoLastTurn()" disabled>↩ Отмена</button>
+      <button class="btn-small btn-gold" onclick="openWorldBuilder()">✨ Новый мир</button>
+      <button class="btn-small" onclick="openSettings()">⚙</button>
+    </div>
   </div>
-  <div class="header-actions">
-    <button class="icon-btn gold" onclick="openWorldBuilder()">✨ Новый мир</button>
-    <button class="icon-btn" id="fontScaleQuickBtn" onclick="cycleFontScale()">Аа 100%</button>
-    <button class="icon-btn" onclick="openSettings()">⚙</button>
-  </div>
+  <div class="party-bar" id="partyBar"></div>
+  <div class="news-ticker" id="newsTicker" onclick="showWorldNewsModal()">📰 Вести с трактов: загрузка событий мира...</div>
 </header>
 
-<div class="party-bar" id="partyBar"></div>
-
-<div class="tabs">
-  <div class="tab active" data-tab="storyView" onclick="switchTab('storyView', this)">👁 Сцена</div>
-  <div class="tab" data-tab="mapView" onclick="switchTab('mapView', this)">🗺 Карта</div>
-  <div class="tab" data-tab="combatView" onclick="switchTab('combatView', this)">⚔ Бой</div>
-  <div class="tab" data-tab="partyView" onclick="switchTab('partyView', this)">📜 Отряд</div>
-  <div class="tab" data-tab="editorView" onclick="switchTab('editorView', this)">🛠 Редактор</div>
-</div>
+<nav>
+  <button class="tab active" data-tab="storyView" onclick="switchTab('storyView', this)">📖 Сцена</button>
+  <button class="tab" data-tab="mapView" onclick="switchTab('mapView', this)">🗺 Карта</button>
+  <button class="tab" data-tab="combatView" onclick="switchTab('combatView', this)">⚔ Бой</button>
+  <button class="tab" data-tab="partyView" onclick="switchTab('partyView', this)">📜 Отряд</button>
+  <button class="tab" data-tab="editorView" onclick="switchTab('editorView', this)">🛠 Редактор</button>
+</nav>
 
 <main>
-  <div id="storyView" class="view active">
-    <div class="news-ticker" id="newsTicker" onclick="showWorldNewsModal()">📰 Вести с трактов: мир спокоен...</div>
-    <div class="story-feed" id="storyFeed"></div>
+  <section id="storyView" class="view active">
+    <div id="storyFeed"></div>
     <div class="scene-strip" id="sceneStrip" style="display:none;">
-      <span>В сцене:</span><div id="sceneEntities" style="display:flex; gap:5px;"></div>
+      <span style="font-size:11px;color:var(--muted);">В кадре:</span>
+      <div id="sceneEntities" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
     </div>
-    <div class="controls">
-      <div class="action-bar">
-        <button class="icon-btn" style="border-color:var(--accent-red); color:#f5b7b1;" onclick="triggerManualBattle()">⚔ В бой</button>
-        <button class="icon-btn" onclick="partyRest(2)">🔥 Привал (+2ч)</button>
-        <button class="icon-btn" onclick="partyRest(8)">🛏 Ночлег (+8ч)</button>
-        <button class="icon-btn" onclick="openModal('skipModal')">⏳ Перемотка</button>
-      </div>
-      <div class="input-row">
-        <input type="text" id="playerInput" autocomplete="off" placeholder="Действие или реплика выбранного лидера...">
-        <button class="send-btn" id="sendBtn" onclick="handlePlayerAction()">Ход</button>
-      </div>
+    <div class="quick-bar">
+      <button class="chip" onclick="partyRest(2)">🔥 Привал (2 ч.)</button>
+      <button class="chip" onclick="partyRest(8)">🛏 Ночлег (8 ч.)</button>
+      <button class="chip" onclick="openModal('skipModal')">⏳ Перемотка</button>
+      <button class="chip" onclick="showWorldNewsModal()">📰 Слухи и вести</button>
+      <button class="chip" onclick="triggerManualBattle()">⚔ В бой</button>
     </div>
-  </div>
+    <div class="input-dock">
+      <input type="text" id="playerInput" placeholder="Действие активного лидера или приказ отряду..." autocomplete="off">
+      <button class="btn-send" id="sendBtn" onclick="handlePlayerAction()">Ход</button>
+    </div>
+  </section>
 
-  <div id="mapView" class="view">
-    <div class="map-container" id="mapContainer"><svg id="worldMap"></svg></div>
-  </div>
+  <section id="mapView" class="view">
+    <div class="map-wrap" id="mapContainer"></div>
+  </section>
 
-  <div id="combatView" class="view">
+  <section id="combatView" class="view">
     <div class="scroll-pane" id="combatPane"></div>
-  </div>
+  </section>
 
-  <div id="partyView" class="view">
+  <section id="partyView" class="view">
     <div class="scroll-pane" id="partyPane"></div>
-  </div>
+  </section>
 
-  <div id="editorView" class="view">
+  <section id="editorView" class="view">
     <div class="scroll-pane" id="editorPane"></div>
-  </div>
+  </section>
 </main>
 
-<div class="footer-bar">
-  <button class="icon-btn" id="undoBtn" onclick="undoLastTurn()" disabled>↩ Отмена</button>
-  <button class="icon-btn" onclick="exportWorldFile()">📥 Экспорт</button>
-  <button class="icon-btn" onclick="document.getElementById('importFileInput').click()">📤 Импорт</button>
-  <input type="file" id="importFileInput" accept=".json" style="display:none;" onchange="importWorldFile(event)">
-</div>
-
-<div id="worldBuilderModal" class="modal">
-  <div class="modal-content">
-    <h3>✨ Конструктор Мира 2.0</h3>
-    <div class="grid-2">
-      <div>
-        <label>Жанр и тон:</label>
-        <select id="wbGenre">
-          <option value="litrpg_classic">Классическое ЛитРПГ</option>
-          <option value="dark_fantasy" selected>Мрачное ЛитРПГ</option>
-          <option value="monster_evo">Путь Чудовища</option>
-        </select>
-      </div>
-      <div>
-        <label>Границы карты:</label>
-        <select id="wbMapBounds">
-          <option value="bounded">Ограниченный регион</option>
-          <option value="infinite">Бесконечный мир</option>
-        </select>
-      </div>
-    </div>
-    <div class="grid-2">
-      <label class="chk-row"><input type="checkbox" id="wbCores" checked> 💎 Ядра / ресурсы силы</label>
-      <label class="chk-row"><input type="checkbox" id="wbEvo" checked> 🧬 Расовая эволюция</label>
-    </div>
-    <div>
-      <label>Стартовый отряд (1–4 бойца, через строку: Имя | Раса/Вид | Роль | Внешность):</label>
-      <textarea id="wbPartySeed" rows="4">Каэль | Человек | Мечник-авангард | Парень в потёртой кожаной броне с полуторным мечом
-Лира | Эльф | Следопыт-лучник | Ловкая лучница в зелёном плаще</textarea>
-    </div>
-    <div>
-      <label>Особые законы мира (необязательно):</label>
-      <textarea id="wbLaws" rows="2" placeholder="Например: Сильные монстры рождаются у Разломов; магия требует кристаллов..."></textarea>
-    </div>
-    <div style="display:flex; justify-content:flex-end; gap:8px;">
-      <button class="icon-btn" onclick="closeModal('worldBuilderModal')">Отмена</button>
-      <button class="send-btn" style="padding:8px 14px;" onclick="createNewWorldFromBuilder()">Создать мир</button>
-    </div>
-  </div>
-</div>
-
-<div id="skipModal" class="modal">
-  <div class="modal-content">
-    <h3>⏳ Перемотка времени</h3>
-    <p style="font-size:calc(11px * var(--font-scale)); color:var(--text-muted);">Симуляция просчитает движение ареалов, давление соседей, пограничные сдвиги и восстановление отряда.</p>
-    <select id="skipAmount">
-      <option value="6">+6 часов</option>
-      <option value="24">+1 день (24 ч.)</option>
-      <option value="168">+1 неделя (7 дн.)</option>
-      <option value="720">+1 месяц (30 дн.)</option>
-      <option value="8760">+1 год</option>
+<!-- Конструктор Мира -->
+<div class="modal" id="worldBuilderModal">
+  <div class="modal-card">
+    <div class="row-between"><h3>✨ Конструктор Мира</h3><button class="btn-small" onclick="closeModal('worldBuilderModal')">✕</button></div>
+    <label>Жанр и тон мира</label>
+    <select id="wbGenre">
+      <option value="litrpg_classic">Классическое ЛитРПГ / Фэнтези</option>
+      <option value="dark_fantasy">Тёмное фэнтези (выживание)</option>
+      <option value="monster_evo">Эволюция чудовищ и стай</option>
+      <option value="custom">Свободный сеттинг</option>
     </select>
-    <div style="display:flex; justify-content:flex-end; gap:8px;">
-      <button class="icon-btn" onclick="closeModal('skipModal')">Отмена</button>
-      <button class="send-btn" style="padding:8px 14px;" onclick="executeTimeSkip()">Промотать</button>
-    </div>
+    <label>Границы карты</label>
+    <select id="wbMapBounds">
+      <option value="bounded">Ограниченный регион (до 14 ключевых узлов)</option>
+      <option value="infinite">Открытый мир (генерация новых земель без границ)</option>
+    </select>
+    <label style="display:flex;align-items:center;gap:6px;margin-top:8px;">
+      <input type="checkbox" id="wbCores" checked style="width:auto;"> Ядра силы / поглощение сущности
+    </label>
+    <label style="display:flex;align-items:center;gap:6px;">
+      <input type="checkbox" id="wbEvo" checked style="width:auto;"> Расовая эволюция по стадиям
+    </label>
+    <label>Законы, история и особенности мира</label>
+    <textarea id="wbLaws" rows="3" placeholder="Опиши сеттинг, расы, политику, уровень магии и главные угрозы континента..."></textarea>
+    <label>Стартовый отряд (любой состав, раса, уровень, статы и навыки без ограничений)</label>
+    <textarea id="wbPartySeed" rows="4" placeholder="Например: Древний костяной дракон 45 уровня (STR 65, INT 50, Дыхание скверны ранга A) и его слуга-некромант 12 уровня..."></textarea>
+    <button class="btn-primary" id="wbCreateBtn" style="margin-top:12px;" onclick="createNewWorldFromBuilder()">🌍 Сотворить мир (ИИ)</button>
   </div>
 </div>
 
-<div id="settingsModal" class="modal">
-  <div class="modal-content">
-    <h3>⚙ Настройки Системы и ИИ</h3>
-    <div>
-      <label>Размер шрифта (телефон / планшет):</label>
-      <select id="fontScaleSelect" onchange="setFontScale(this.value)">
-        <option value="1">Обычный (100%)</option>
-        <option value="1.2">Крупный (120%)</option>
-        <option value="1.4">Очень крупный (140%)</option>
-        <option value="1.65">Максимальный (165%)</option>
-      </select>
+<!-- Перемотка времени -->
+<div class="modal" id="skipModal">
+  <div class="modal-card">
+    <div class="row-between"><h3>⏳ Перемотка времени</h3><button class="btn-small" onclick="closeModal('skipModal')">✕</button></div>
+    <p class="sub">Симуляция сдвинет время мира: ареалы мигрируют под давлением, фракции изменят границы, а отряд восстановит силы.</p>
+    <select id="skipAmount">
+      <option value="12">12 часов (полдня)</option>
+      <option value="24" selected>1 день (24 часа)</option>
+      <option value="72">3 дня</option>
+      <option value="168">1 неделя (7 дней)</option>
+      <option value="720">1 месяц (30 дней)</option>
+    </select>
+    <button class="btn-primary" style="margin-top:12px;" onclick="executeTimeSkip()">Перемотать</button>
+  </div>
+</div>
+
+<!-- Настройки и ИИ -->
+<div class="modal" id="settingsModal">
+  <div class="modal-card">
+    <div class="row-between"><h3>⚙ Настройки и ИИ-Провайдеры</h3><button class="btn-small" onclick="closeModal('settingsModal')">✕</button></div>
+    <div id="aiProvidersConfig"></div>
+    <div id="loreSettingsConfig"></div>
+    <label>Масштаб шрифта интерфейса</label>
+    <select id="fontScaleSelect" onchange="setFontScale(this.value)">
+      <option value="1">100% (Стандарт)</option>
+      <option value="1.2">120% (Крупный)</option>
+      <option value="1.4">140% (Очень крупный)</option>
+      <option value="1.65">165% (Максимальный)</option>
+    </select>
+    <h4 style="margin:12px 0 6px;color:var(--gold);font-size:13px;">💾 Слоты сохранений и экспорт</h4>
+    <div id="saveSlotsList"></div>
+    <div class="btn-row" style="margin-top:10px;">
+      <button class="btn-small" onclick="exportWorldJson()">⬇ Экспорт .json</button>
+      <button class="btn-small" onclick="document.getElementById('importFile').click()">⬆ Импорт .json</button>
+      <input type="file" id="importFile" accept=".json" style="display:none" onchange="importWorldJson(event)">
+      <button class="btn-small btn-danger" onclick="resetWorld()">Сброс мира</button>
     </div>
-    <div id="aiProvidersContainer" style="display:flex; flex-direction:column; gap:8px;"></div>
-    <div id="loreSettingsContainer" style="display:flex; flex-direction:column; gap:8px;"></div>
-    <h4>Слоты сохранений</h4>
-    <div id="saveSlotsContainer" style="display:flex; flex-direction:column; gap:6px;"></div>
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;">
-      <button class="danger-btn" onclick="resetWorld()">Сброс мира</button>
-      <button class="send-btn" style="padding:8px 14px;" onclick="saveSettings(); closeModal('settingsModal');">Готово</button>
-    </div>
+    <button class="btn-primary" style="margin-top:12px;" onclick="saveSettings(); closeModal('settingsModal')">Сохранить</button>
   </div>
 </div>
 
@@ -184,6 +165,7 @@ window.onerror = function(msg, url, line) {
 <script src="storage.js"></script>
 <script src="scene.js"></script>
 <script src="ai-tasks.js"></script>
+<script src="world-builder.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

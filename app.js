@@ -108,7 +108,7 @@
     (state.party || []).forEach(m => {
       if ((m.statusEffects || []).includes("Погиб") || (m.statusEffects || []).includes("В плену")) return;
       m.hp = Math.min(m.maxHp, Math.max(1, m.hp + Math.round(m.maxHp * ratio)));
-      m.mp = Math.min(m.maxMp, Math.mp + Math.round(m.maxMp * ratio));
+      m.mp = Math.min(m.maxMp, m.mp + Math.round(m.maxMp * ratio));
       if (hours >= 8) m.statusEffects = (m.statusEffects || []).filter(e => e !== "Тяжёлое ранение");
     });
     window.addLogEntry(state, "system", hours >= 8 ? "🛏 Отряд разбил лагерь на ночлег (8 ч.): HP/MP и раны восстановлены." : "🔥 Короткий привал (2 ч.): силы частично восстановлены.");
@@ -132,37 +132,11 @@
   window.openWorldBuilder = () => window.openModal("worldBuilderModal");
 
   window.createNewWorldFromBuilder = function() {
-    window.pushUndo();
-    const genre = document.getElementById("wbGenre")?.value || "litrpg_classic";
-    const bounds = document.getElementById("wbMapBounds")?.value || "bounded";
-    const enCores = Boolean(document.getElementById("wbCores")?.checked);
-    const enEvo = Boolean(document.getElementById("wbEvo")?.checked);
-    const laws = (document.getElementById("wbLaws")?.value || "").trim();
-    const rawSeed = document.getElementById("wbPartySeed")?.value || "";
-    const seedLines = rawSeed.split(String.fromCharCode(10)).map(s => s.trim()).filter(Boolean);
-
-    state.year = 1; state.day = 1; state.hourOfDay = 8; state.minuteOfHour = 0;
-    state.systemConfig = { enableCores: enCores, enableEvolution: enEvo, mapBounds: bounds, statPointsPerLevel: 3 };
-    state.worldMap = null; state.worldNews = null; state.factionMatrix = null;
-    state.factions = null; state.factionReputation = null; state.locationFame = null; state.knownNpcs = null;
-    state.loreConfig = { genre, worldLaws: laws, lorebook: [] };
-    state.logs = []; state.sceneEntities = []; state.activeBattle = null;
-
-    if (seedLines.length > 0 && window.createPartyMember) {
-      state.party = seedLines.slice(0, 6).map((line, i) => {
-        const parts = line.split("|").map(x => x.trim());
-        const race = parts[1] || "Человек";
-        const isMon = !/человек|эльф|дворф|гном|полурослик/i.test(race);
-        return window.createPartyMember({
-          id: "m_" + (i + 1), name: parts[0] || ("Герой " + (i + 1)), species: race, isMonster: isMon,
-          role: parts[2] || "Авантюрист", appearance: parts[3] || "Снаряжение путника.", row: i % 2 === 0 ? "front" : "back"
-        });
-      });
-      state.activeLeaderId = state.party[0].id;
-    } else { state.party = []; }
-
-    window.addLogEntry(state, "world", "Новый мир сотворён! Отряд стоит у трактира «Сломанный щит» в поселении Речной Брод.");
-    window.closeModal("worldBuilderModal");
+    if (typeof window.generateWorldFromBuilder === "function") {
+      window.generateWorldFromBuilder();
+      return;
+    }
+    window.addLogEntry(state, "system", "⚠ Модуль world-builder.js не загружен.");
     window.bus && window.bus.emit("state:changed", state);
   };
 
@@ -247,10 +221,6 @@
   };
 
   function boot() {
-    window.addEventListener("error", ev => {
-      window.addLogEntry(state, "system", "⚠ Сбой скрипта: " + (ev.message || "ошибка"));
-      window.renderStoryFeed();
-    });
     if (window.bus) {
       window.bus.on("state:changed", () => {
         window.saveGame && window.saveGame();
