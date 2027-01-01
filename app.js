@@ -105,11 +105,11 @@
     window.pushUndo();
     window.advanceWorldTime(state, hours * 60);
     const ratio = hours >= 8 ? 1.0 : 0.35;
-    state.party.forEach(m => {
-      if (m.statusEffects.includes("Погиб") || m.statusEffects.includes("В плену")) return;
+    (state.party || []).forEach(m => {
+      if ((m.statusEffects || []).includes("Погиб") || (m.statusEffects || []).includes("В плену")) return;
       m.hp = Math.min(m.maxHp, Math.max(1, m.hp + Math.round(m.maxHp * ratio)));
       m.mp = Math.min(m.maxMp, m.mp + Math.round(m.maxMp * ratio)));
-      if (hours >= 8) m.statusEffects = m.statusEffects.filter(e => e !== "Тяжёлое ранение");
+      if (hours >= 8) m.statusEffects = (m.statusEffects || []).filter(e => e !== "Тяжёлое ранение");
     });
     window.addLogEntry(state, "system", hours >= 8 ? "🛏 Отряд разбил лагерь на ночлег (8 ч.): HP/MP и раны восстановлены." : "🔥 Короткий привал (2 ч.): силы частично восстановлены.");
     window.bus && window.bus.emit("state:changed", state);
@@ -120,8 +120,8 @@
     window.closeModal("skipModal");
     window.pushUndo();
     window.advanceWorldTime(state, hrs * 60);
-    state.party.forEach(m => {
-      if (!m.statusEffects.includes("Погиб") && !m.statusEffects.includes("В плену")) {
+    (state.party || []).forEach(m => {
+      if (!(m.statusEffects || []).includes("Погиб") && !(m.statusEffects || []).includes("В плену")) {
         m.hp = m.maxHp; m.mp = m.maxMp; m.statusEffects = [];
       }
     });
@@ -138,7 +138,8 @@
     const enCores = Boolean(document.getElementById("wbCores")?.checked);
     const enEvo = Boolean(document.getElementById("wbEvo")?.checked);
     const laws = (document.getElementById("wbLaws")?.value || "").trim();
-    const seedLines = (document.getElementById("wbPartySeed")?.value || "").split("\n").map(s => s.trim()).filter(Boolean);
+    const rawSeed = document.getElementById("wbPartySeed")?.value || "";
+    const seedLines = rawSeed.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
 
     state.year = 1; state.day = 1; state.hourOfDay = 8; state.minuteOfHour = 0;
     state.systemConfig = { enableCores: enCores, enableEvolution: enEvo, mapBounds: bounds, statPointsPerLevel: 3 };
@@ -173,7 +174,9 @@
       const div = document.createElement("div");
       div.className = `msg ${entry.type}`;
       div.innerHTML = `<div class="msg-head"><span>${entry.time || ""}</span></div><div>${entry.text}</div>`;
-      window.attachRatingToMessageElement && window.attachRatingToMessageElement(div, entry, state, window.getActiveLeader(state));
+      if (window.attachRatingToMessageElement && window.getActiveLeader) {
+        window.attachRatingToMessageElement(div, entry, state, window.getActiveLeader(state));
+      }
       feed.appendChild(div);
     });
     feed.scrollTop = feed.scrollHeight;
@@ -182,26 +185,31 @@
     window.renderSceneStrip && window.renderSceneStrip(state);
   };
 
-  window.renderAll = function() {
-    window.ensurePartyState && window.ensurePartyState(state);
-    window.ensureMapData && window.ensureMapData(state);
-    window.ensureWorldSimData && window.ensureWorldSimData(state);
-    window.ensureRelationsState && window.ensureRelationsState(state);
-    window.ensureLoreState && window.ensureLoreState(state);
+  function safeCall(fn, arg) {
+    try { if (typeof fn === "function") fn(arg); }
+    catch (e) { console.error(e); window.addLogEntry(state, "system", "⚠ Ошибка модуля: " + e.message); }
+  }
 
-    const curLoc = state.worldMap?.locations.find(l => l.id === state.partyLocationId);
+  window.renderAll = function() {
+    safeCall(window.ensurePartyState, state);
+    safeCall(window.ensureMapData, state);
+    safeCall(window.ensureWorldSimData, state);
+    safeCall(window.ensureRelationsState, state);
+    safeCall(window.ensureLoreState, state);
+
+    const curLoc = state.worldMap?.locations?.find(l => l.id === state.partyLocationId);
     const hasAi = window.hasAnyActiveAiKey && window.hasAnyActiveAiKey(state);
     const tEl = document.getElementById("worldTimeDisplay");
     const sEl = document.getElementById("worldSubDisplay");
     if (tEl) tEl.textContent = `Год ${state.year}, День ${state.day} • ${formatClock()}`;
     if (sEl) sEl.textContent = `${curLoc ? curLoc.name : "Мир"} • ${hasAi ? "ИИ активен" : "Офлайн"}`;
 
-    window.renderPartyBar && window.renderPartyBar(state);
+    safeCall(window.renderPartyBar, state);
     window.renderStoryFeed();
-    window.renderWorldMap && window.renderWorldMap(state);
-    window.renderCombatPane && window.renderCombatPane(state);
-    window.renderPartyPane && window.renderPartyPane(state);
-    window.renderEditorPane && window.renderEditorPane(state);
+    safeCall(window.renderWorldMap, state);
+    safeCall(window.renderCombatPane, state);
+    safeCall(window.renderPartyPane, state);
+    safeCall(window.renderEditorPane, state);
     updateUndoBtn();
   };
 
@@ -210,19 +218,19 @@
     document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
     document.getElementById(id)?.classList.add("active");
     el?.classList.add("active");
-    if (id === "mapView" && window.renderWorldMap) window.renderWorldMap(state);
-    if (id === "combatView" && window.renderCombatPane) window.renderCombatPane(state);
-    if (id === "partyView" && window.renderPartyPane) window.renderPartyPane(state);
-    if (id === "editorView" && window.renderEditorPane) window.renderEditorPane(state);
+    if (id === "mapView") safeCall(window.renderWorldMap, state);
+    if (id === "combatView") safeCall(window.renderCombatPane, state);
+    if (id === "partyView") safeCall(window.renderPartyPane, state);
+    if (id === "editorView") safeCall(window.renderEditorPane, state);
   };
 
   window.openModal = id => document.getElementById(id)?.classList.add("open");
   window.closeModal = id => document.getElementById(id)?.classList.remove("open");
 
   window.openSettings = function() {
-    window.renderAiSettingsUI && window.renderAiSettingsUI(state);
-    window.renderLoreSettingsUI && window.renderLoreSettingsUI(state);
-    window.renderSaveSlots && window.renderSaveSlots();
+    safeCall(window.renderAiSettingsUI, state);
+    safeCall(window.renderLoreSettingsUI, state);
+    safeCall(window.renderSaveSlots);
     window.openModal("settingsModal");
   };
 
@@ -239,6 +247,10 @@
   };
 
   function boot() {
+    window.addEventListener("error", ev => {
+      window.addLogEntry(state, "system", "⚠ Сбой скрипта: " + (ev.message || "ошибка"));
+      window.renderStoryFeed();
+    });
     if (window.bus) {
       window.bus.on("state:changed", () => {
         window.saveGame && window.saveGame();
