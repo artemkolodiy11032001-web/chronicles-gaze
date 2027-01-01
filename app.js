@@ -1,669 +1,546 @@
-// Основное ядро приложения «Хроники Взора»
-const DEFAULT_WORLD = {
-  year: 1, day: 1, hourOfDay: 6, eraName: "Эпоха Рассвета",
-  activeHeroId: "h1", actionMode: "dialog",
-  heroes: [{
-    id: "h1", name: "Вейн", age: 24, title: "", archetype: "Осторожный следопыт",
-    coreTraits: ["Осторожный", "Верный слову", "Недоверчивый"],
-    statusEffects: [],
-    goal: "Найти пропавший караван в Черном лесу",
-    locationId: "loc1", travel: null, minutesSpentInTurn: 0,
-    stats: { power: 11, agility: 15, mind: 12, will: 10 },
-    xp: 0, blessingPoints: 1,
-    plasticity: 100, isProphet: false,
-    inventory: ["Охотничий лук", "Фляга воды", "Кремень", "Карта троп"],
-    encounteredInScene: [
-      { name: "Трактирщик Борис", archetype: "Жадный сплетник", stats: { power: 9, agility: 8, mind: 13, will: 11 }, traits: ["Жадный", "Трусливый"] }
-    ],
-    logs: [{ type: "world", time: "06:00", text: "Утренний туман стелется над трактиром «Сломанный щит». Вейн проверяет тетиву лука, поглядывая на трактирщика Бориса, который нервно протирает стойку." }]
-  }],
-  locations: [{ id: "loc1", name: "Трактир «Сломанный щит»", type: "plains", biome: "plains", x: 2000, y: 2000, temporary: false, isRumor: false, migrated: true }],
-  routes: [],
-  continents: [],
-  factions: null,
-  knownNpcs: null,
-  locationReputation: null
-};
-
-const state = Object.assign({
-  willMode: "reforge",
-  fontScale: 1,
-  aiProviders: null,
-  loreConfig: null
-}, JSON.parse(JSON.stringify(DEFAULT_WORLD)));
-window.state = state;
-
-const FONT_SCALES = [1, 1.2, 1.4, 1.65];
-let undoStack = [];
-const MAX_UNDO = 15;
-
-function applyFontScale(scaleVal) {
-  const num = Number(scaleVal) || 1;
-  state.fontScale = num;
-  document.documentElement.style.setProperty("--font-scale", String(num));
-  const pct = Math.round(num * 100) + "%";
-  const qBtn = document.getElementById("fontScaleQuickBtn");
-  if (qBtn) qBtn.textContent = "Аа " + pct;
-  const sel = document.getElementById("fontScaleSelect");
-  if (sel) sel.value = String(num);
-}
-
-window.setFontScale = function(val) {
-  applyFontScale(val);
-  saveGame();
-};
-
-window.cycleFontScale = function() {
-  const cur = Number(state.fontScale) || 1;
-  const idx = FONT_SCALES.findIndex(s => Math.abs(s - cur) < 0.05);
-  const next = FONT_SCALES[(idx + 1) % FONT_SCALES.length];
-  window.setFontScale(next);
-};
-
-function cloneWorldSnapshot() {
-  return JSON.stringify({
-    year: state.year, day: state.day, hourOfDay: state.hourOfDay, eraName: state.eraName,
-    activeHeroId: state.activeHeroId, actionMode: state.actionMode,
-    heroes: state.heroes, locations: state.locations, routes: state.routes,
-    continents: state.continents, factions: state.factions,
-    knownNpcs: state.knownNpcs, locationReputation: state.locationReputation,
-    loreConfig: state.loreConfig
-  });
-}
-
-function pushUndo() {
-  undoStack.push(cloneWorldSnapshot());
-  if (undoStack.length > MAX_UNDO) undoStack.shift();
-  updateUndoBtn();
-}
-window.pushUndo = pushUndo;
-
-function undoLastTurn() {
-  if (undoStack.length === 0) return;
-  const prev = JSON.parse(undoStack.pop());
-  Object.assign(state, prev);
-  saveGame();
-  renderAll();
-}
-
-function updateUndoBtn() {
-  const btn = document.getElementById("undoBtn");
-  if (!btn) return;
-  btn.disabled = undoStack.length === 0;
-  btn.textContent = undoStack.length > 0 ? `↩ Отмена (${undoStack.length})` : "↩ Отмена";
-}
-
-function renderAll() {
-  renderHeader();
-  renderThreads();
-  renderStory();
-  renderMap();
-  renderHeroSheet();
-  updateUndoBtn();
-}
-window.renderAll = renderAll;
-
-function renderHeader() {
-  const periods = { 6: "Утро", 12: "День", 18: "Вечер", 0: "Ночь" };
-  const hStr = String(state.hourOfDay).padStart(2, '0') + ":00";
-  const hasAi = typeof window.hasAnyActiveAiKey === "function"
-    ? window.hasAnyActiveAiKey(state)
-    : Boolean(state.apiKey || state.groqKey || state.orKey);
-  document.getElementById("worldTimeDisplay").textContent = `Год ${state.year}, День ${state.day} • ${periods[state.hourOfDay] || "День"} (${hStr})`;
-  document.getElementById("worldEraDisplay").textContent = `${state.eraName} • ${hasAi ? "Онлайн-ИИ подключен" : "Офлайн-песочница"}`;
-}
-
-function renderThreads() {
-  const bar = document.getElementById("threadsBar");
-  bar.innerHTML = "";
-  state.heroes.forEach(h => {
-    const hrs = Math.floor(h.minutesSpentInTurn / 60);
-    const mins = String(h.minutesSpentInTurn % 60).padStart(2, '0');
-    const div = document.createElement("div");
-    div.className = `thread-card ${h.id === state.activeHeroId ? "selected" : ""} ${h.minutesSpentInTurn >= 360 ? "exhausted" : ""}`;
-    div.onclick = () => { state.activeHeroId = h.id; renderAll(); };
-    const titlePrefix = h.isProphet ? "👑 " : "";
-    const shortTitle = h.title ? ` «${h.title}»` : "";
-    div.innerHTML = `<div class="thread-name">${titlePrefix}${h.name}${shortTitle}</div><div class="thread-meta"><span>${h.travel ? "🧭 В пути" : h.archetype.split(" ")[0]}</span><span class="time-pill">${hrs}:${mins} / 6:00</span></div>`;
-    bar.appendChild(div);
-  });
-}
-
-function renderStory() {
-  const hero = getActiveHero();
-  const feed = document.getElementById("storyFeed");
-  feed.innerHTML = "";
-  hero.logs.forEach((entry, idx) => {
-    const div = document.createElement("div");
-    div.className = `msg ${entry.type}`;
-    div.dataset.logIdx = String(idx);
-    div.innerHTML = `${entry.time ? `<span class="msg-time">${entry.time}</span>` : ""}${entry.text}`;
-    if (typeof window.attachRatingToMessageElement === "function") {
-      window.attachRatingToMessageElement(div, entry, state, hero);
-    }
-    feed.appendChild(div);
-  });
-  feed.scrollTop = feed.scrollHeight;
-
-  const strip = document.getElementById("encounteredStrip");
-  const list = document.getElementById("npcList");
-  if (hero.encounteredInScene && hero.encounteredInScene.length > 0) {
-    strip.style.display = "flex"; list.innerHTML = "";
-    hero.encounteredInScene.forEach((npc, idx) => {
-      const chip = document.createElement("div");
-      chip.className = "npc-chip"; chip.textContent = `+ Нить: ${npc.name}`;
-      chip.onclick = () => bindNewThread(idx);
-      list.appendChild(chip);
-    });
-  } else { strip.style.display = "none"; }
-
-  const isDone = hero.minutesSpentInTurn >= 360;
-  document.getElementById("playerInput").disabled = isDone;
-  document.getElementById("sendBtn").disabled = isDone;
-  document.getElementById("playerInput").placeholder = isDone
-    ? "6 часов истекли. Переключись на другого героя или заверши ход."
-    : (state.actionMode === "dialog" ? "Скажи что-нибудь в разум героя..." : state.actionMode === "whisper" ? "Внуши герою скрытую мысль..." : "Нажми «Послать», чтобы наблюдать...");
-}
-
-function renderMap() {
-  if (typeof window.renderEnhancedMap === "function") {
-    window.renderEnhancedMap(state);
-  }
-}
-
-function renderHeroSheet() {
-  const sheet = document.getElementById("heroSheet");
-  if (!sheet) return;
-  const h = getActiveHero();
-
-  if (typeof window.renderEnhancedHeroSheet === "function") {
-    window.renderEnhancedHeroSheet(state);
-  } else {
-    const loc = state.locations.find(l => l.id === h.locationId) || state.locations[0];
-    const locText = loc ? loc.name : "Неизвестно";
-    sheet.innerHTML = `<div class="card-box"><h3 style="color:var(--gold);">${h.name}, ${h.age} лет</h3><div>${locText}</div></div>`;
-  }
-
-  if (typeof window.renderRelationsCardHtml === "function") {
-    sheet.insertAdjacentHTML("beforeend", window.renderRelationsCardHtml(state, h));
-  }
-}
-
-function getActiveHero() { return state.heroes.find(h => h.id === state.activeHeroId) || state.heroes[0]; }
-function setMode(mode, btn) { state.actionMode = mode; document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active")); btn.classList.add("active"); renderStory(); }
-
-function bindNewThread(npcIdx) {
-  const hero = getActiveHero(), npc = hero.encounteredInScene[npcIdx];
-  if (!npc) return;
-  pushUndo();
-  const newId = "h" + (state.heroes.length + 1);
-  state.heroes.push({
-    id: newId, name: npc.name, age: 30, title: "", archetype: npc.archetype,
-    coreTraits: npc.traits || ["Хитрый"], statusEffects: [],
-    goal: "Нажить богатство и выжить",
-    locationId: hero.locationId, travel: null, minutesSpentInTurn: hero.minutesSpentInTurn,
-    stats: npc.stats || { power: 10, agility: 10, mind: 11, will: 10 },
-    xp: 0, blessingPoints: 1,
-    plasticity: 100, isProphet: false, inventory: ["Кошель монет", "Связка ключей"], encounteredInScene: [],
-    logs: [{ type: "system", text: `Нить Взора привязана к: ${npc.name}.` }, { type: "world", time: formatHeroClock(hero), text: `${npc.name} оценивающе смотрит на ${hero.name}.` }]
-  });
-  hero.encounteredInScene.splice(npcIdx, 1); state.activeHeroId = newId; saveGame(); renderAll();
-}
-
-function getNearbyContext(hero) {
-  const cur = state.locations.find(l => l.id === hero.locationId) || state.locations[0];
-  const others = state.locations.filter(l => l.id !== cur.id).map(l => {
-    const dx = l.x - cur.x, dy = l.y - cur.y;
-    const hrs = Math.max(2, Math.round(Math.hypot(dx, dy) / 22));
-    const dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "восток" : "запад") : (dy > 0 ? "юг" : "север");
-    return `${l.name} (${dir}, ~${hrs} ч. пути${l.isRumor ? ", слух" : ""})`;
-  });
-  let travelNote = "";
-  if (hero.travel && hero.travel.toId) {
-    const dest = state.locations.find(l => l.id === hero.travel.toId);
-    if (dest) travelNote = `Герой сейчас в пути к «${dest.name}» (пройдено ${hero.travel.spentHours} из ${hero.travel.totalHours} ч.).`;
-  }
-  return `Текущая точка: ${cur.name}. ${travelNote} Известные ориентиры: ${others.length ? others.join("; ") : "пока только окрестности"}.`;
-}
-
-function advanceHeroTravel(hero, destName, travelHours) {
-  if (!destName) return;
-  let dest = state.locations.find(l => l.name.toLowerCase() === destName.toLowerCase());
-  if (!dest) {
-    dest = discoverNewLocation(hero, destName, "plains", false, false);
-    if (!dest) return;
-  }
-  const cur = state.locations.find(l => l.id === hero.locationId) || state.locations[0];
-  if (cur.id === dest.id) {
-    hero.travel = null;
-    return;
-  }
-  if (!state.routes.some(r => (r.from === cur.id && r.to === dest.id) || (r.from === dest.id && r.to === cur.id))) {
-    state.routes.push({ from: cur.id, to: dest.id });
-  }
-  const distHours = Math.max(2, Math.round(Math.hypot(dest.x - cur.x, dest.y - cur.y) / 22));
-  const step = Math.max(1, travelHours || 2);
-
-  if (!hero.travel || hero.travel.toId !== dest.id) {
-    hero.travel = { toId: dest.id, spentHours: 0, totalHours: distHours };
-  }
-  hero.travel.spentHours += step;
-
-  if (hero.travel.spentHours >= hero.travel.totalHours) {
-    hero.locationId = dest.id;
-    dest.isRumor = false;
-    hero.travel = null;
-    hero.logs.push({ type: "system", text: `🧭 ${hero.name} достиг цели: ${dest.name}!` });
-  } else {
-    hero.logs.push({ type: "system", text: `🧭 В пути к «${dest.name}»: пройдено ${hero.travel.spentHours} из ${hero.travel.totalHours} ч.` });
-  }
-}
-
-async function handlePlayerAction() {
-  const hero = getActiveHero();
-  if (hero.minutesSpentInTurn >= 360) return;
-  const inputEl = document.getElementById("playerInput"), text = inputEl.value.trim();
-  if (!text && state.actionMode !== "observe") return;
-  pushUndo();
-  inputEl.value = "";
-  const clk = formatHeroClock(hero);
-  if (state.actionMode === "dialog") hero.logs.push({ type: "god", time: clk, text: `Ты (в разум): «${text}»` });
-  else if (state.actionMode === "whisper") hero.logs.push({ type: "god", time: clk, text: `[Внушение]: ${text}` });
-
-  renderAll();
-  const hasAi = typeof window.hasAnyActiveAiKey === "function" && window.hasAnyActiveAiKey(state);
-  if (hasAi) {
-    await generateOnlineTurn(hero, text, state.actionMode);
-  } else {
-    generateOfflineTurn(hero, text, state.actionMode);
-    saveGame();
-  }
-  renderAll();
-}
-
-function generateOfflineTurn(hero, playerText, mode) {
-  let timeSpent = 15; const lower = playerText.toLowerCase();
-  if (mode === "whisper" && state.willMode !== "absolute" && !(state.willMode === "prophet" && hero.isProphet)) {
-    if ((lower.includes("убей") || lower.includes("укради") || lower.includes("атакуй") || lower.includes("предай")) && hero.coreTraits.includes("Верный слову")) {
-      hero.plasticity = Math.max(0, hero.plasticity - 35);
-      hero.logs.push({ type: "system", text: `Диссонанс! Устойчивость старого «Я»: ${hero.plasticity}%.` });
-      if (hero.plasticity === 0) {
-        hero.coreTraits = ["Безжалостный прагматик", "Холодный расчет"];
-        hero.archetype = "Перекованный циник";
-        hero.plasticity = 100;
-        hero.logs.push({ type: "system", text: `⚡ ПЕРЕКОВКА ЛИЧНОСТИ! Новый характер: ${hero.coreTraits.join(", ")}.` });
-      }
-    }
-  }
-  if (mode === "dialog") {
-    timeSpent = 5;
-    hero.logs.push({ type: "hero-thought", text: `${hero.name} хмурится: «Снова этот голос... Ладно, попробую, но если это ловушка — я больше тебя не слушаю».` });
-    hero.logs.push({ type: "world", text: `Окружающие косятся на замершего ${hero.name}. Время идет, разговор вокруг продолжается.` });
-  } else if (lower.includes("идти") || lower.includes("лес") || lower.includes("север")) {
-    timeSpent = 180;
-    discoverNewLocation(hero, "Черный лес", "forest", false, false);
-    discoverNewLocation(hero, "Лагерь бандитов", "forest", false, true);
-    hero.logs.push({ type: "world", text: `${hero.name} уходит в чащу (3 часа пути). Открыта новая область и временный лагерь бандитов!` });
-    hero.encounteredInScene.push({ name: "Разбойник Клык", archetype: "Дерзкий грабитель", stats: { power: 13, agility: 12, mind: 8, will: 9 }, traits: ["Жестокий"] });
-  } else {
-    timeSpent = 25;
-    discoverNewLocation(hero, "Порт Аркадия", "coast", true, false);
-    hero.logs.push({ type: "world", text: `${hero.name} прислушивается к разговорам. Всплывает слух о богатом Порте Аркадия на севере (на карте появилась отметка слуха).` });
-  }
-  hero.minutesSpentInTurn = Math.min(360, hero.minutesSpentInTurn + timeSpent);
-  if (hero.minutesSpentInTurn >= 360) hero.logs.push({ type: "system", text: `6 часов хода истекли.` });
-}
-
-function extractJsonObject(rawText) {
-  const cleaned = rawText.replace(/```json|```/g, "").trim();
-  const first = cleaned.indexOf("{");
-  const last = cleaned.lastIndexOf("}");
-  if (first !== -1 && last !== -1 && last > first) {
-    return JSON.parse(cleaned.slice(first, last + 1));
-  }
-  return JSON.parse(cleaned);
-}
-
-async function generateOnlineTurn(hero, playerText, mode) {
-  const btn = document.getElementById("sendBtn");
-  const turnBtn = document.querySelector(".turn-btn");
-  const skipBtn = document.querySelector(".skip-btn");
-  btn.textContent = "⏳";
-  btn.disabled = true;
-  if (turnBtn) turnBtn.disabled = true;
-  if (skipBtn) skipBtn.disabled = true;
-
-  const feed = document.getElementById("storyFeed");
-  let waitEl = null;
-  if (feed) {
-    waitEl = document.createElement("div");
-    waitEl.className = "msg system";
-    waitEl.style.cssText = "border-color: var(--gold-dim); color: var(--gold);";
-    waitEl.textContent = "⏳ Взор вглядывается в судьбу... (ожидание ответа ИИ)";
-    feed.appendChild(waitEl);
-    feed.scrollTop = feed.scrollHeight;
-  }
-
-  const recentHistory = hero.logs.slice(-6).map(l => l.text).join("\n");
-  const mapContext = getNearbyContext(hero);
-
-  let sys = typeof window.buildLoreSystemPrompt === "function"
-    ? window.buildLoreSystemPrompt(state, hero, mapContext, recentHistory, mode)
-    : `Ты — движок текстового симулятора бога. Герой: ${hero.name} (${hero.archetype}). Карта: ${mapContext}. Недавние события:\n${recentHistory}\nРежим: ${mode}. Ответь СТРОГО валидным JSON: {"hero_thought":"","scene_text":"","minutes_spent":15,"dissonance_damage":0,"travel_to":"","travel_hours":0,"new_location":{"name":"","biome":"plains","is_rumor":true,"temporary":false},"new_npc":{"name":"","archetype":""}}`;
-
-  if (typeof window.getProgressionPromptAddendum === "function") {
-    sys += "\n" + window.getProgressionPromptAddendum(hero);
-  }
-  if (typeof window.getRelationsPromptAddendum === "function") {
-    sys += "\n" + window.getRelationsPromptAddendum(state, hero);
-  }
-
-  const userPrompt = playerText || "Наблюдение без вмешательства.";
-  const result = await window.executeCascadeAiTurn(state, sys, userPrompt);
-
-  if (waitEl) waitEl.remove();
-
-  if (result.ok) {
-    try {
-      applyAiJson(hero, result.rawText, result.modelMeta || null);
-    } catch (parseErr) {
-      hero.logs.push({ type: "system", text: `Ошибка разбора ответа от ${result.used}: ${parseErr.message}` });
-      document.getElementById("playerInput").value = playerText;
-    }
-  } else {
-    hero.logs.push({ type: "system", text: "ИИ не ответил (можно нажать ↩ Отмена или отправить снова): " + result.errorsLog.join(" | ") });
-    document.getElementById("playerInput").value = playerText;
-  }
-
-  btn.textContent = "Послать";
-  btn.disabled = false;
-  if (turnBtn) turnBtn.disabled = false;
-  if (skipBtn) skipBtn.disabled = false;
-  saveGame();
-}
-
-function applyAiJson(hero, rawText, modelMeta) {
-  const p = extractJsonObject(rawText);
-  if (p.hero_thought && p.hero_thought.trim()) {
-    const tMsg = { type: "hero-thought", text: `💭 ${hero.name}: «${p.hero_thought}»` };
-    if (modelMeta) tMsg.modelMeta = modelMeta;
-    hero.logs.push(tMsg);
-  }
-  const wMsg = { type: "world", text: p.scene_text };
-  if (modelMeta) wMsg.modelMeta = modelMeta;
-  hero.logs.push(wMsg);
-
-  const spent = Math.max(p.minutes_spent || 15, (p.travel_hours || 0) * 60);
-  hero.minutesSpentInTurn = Math.min(360, hero.minutesSpentInTurn + spent);
-
-  if (p.dissonance_damage > 0 && state.willMode !== "absolute" && !(state.willMode === "prophet" && hero.isProphet)) {
-    hero.plasticity = Math.max(0, hero.plasticity - p.dissonance_damage);
-    hero.logs.push({ type: "system", text: `Диссонанс! Устойчивость старого «Я»: ${hero.plasticity}%.` });
-    if (hero.plasticity === 0) {
-      hero.coreTraits = ["Перекованный волей Бога"]; hero.plasticity = 100;
-      hero.logs.push({ type: "system", text: `⚡ ПЕРЕКОВКА ЛИЧНОСТИ! Характер ${hero.name} полностью изменился!` });
-    }
-  }
-  if (p.new_location && p.new_location.name) {
-    discoverNewLocation(hero, p.new_location.name, p.new_location.biome || "plains", p.new_location.is_rumor, p.new_location.temporary);
-  }
-  if (p.travel_to && p.travel_to.trim()) {
-    advanceHeroTravel(hero, p.travel_to.trim(), p.travel_hours || 2);
-  }
-  if (p.new_npc && p.new_npc.name) {
-    hero.encounteredInScene.push({ name: p.new_npc.name, archetype: p.new_npc.archetype || "Путник" });
-  }
-  if (p.memory_fact && typeof window.addWorldMemoryFact === "function") {
-    window.addWorldMemoryFact(state, p.memory_fact);
-  }
-  if (typeof window.applyProgressionFromAi === "function") {
-    window.applyProgressionFromAi(hero, p);
-  }
-  if (typeof window.applyRelationsFromAi === "function") {
-    window.applyRelationsFromAi(state, hero, p);
-  }
-}
-
-function discoverNewLocation(hero, name, biome, isRumor, temporary) {
-  if (typeof window.discoverEnhancedLocation === "function") {
-    return window.discoverEnhancedLocation(state, hero, name, biome, isRumor, temporary);
-  }
-  if (state.locations.some(l => l.name === name)) return null;
-  const base = state.locations.find(l => l.id === hero.locationId) || state.locations[0];
-  const ang = Math.random() * Math.PI * 2, dist = 90 + Math.random() * 50, newId = "loc" + (state.locations.length + 1);
-  const loc = { id: newId, name, type: biome || "plains", biome: biome || "plains", x: Math.round(base.x + Math.cos(ang) * dist), y: Math.round(base.y + Math.sin(ang) * dist), isRumor, temporary, migrated: true };
-  state.locations.push(loc);
-  state.routes.push({ from: base.id, to: newId });
-  if (!isRumor) hero.locationId = newId;
-  return loc;
-}
-
-function endSixHourTurn() {
-  pushUndo();
-  advanceWorldHours(6);
-  state.heroes.forEach(h => {
-    const remMins = Math.max(0, 360 - h.minutesSpentInTurn);
-    if (h.travel && h.travel.toId && remMins >= 60) {
-      const dest = state.locations.find(l => l.id === h.travel.toId);
-      if (dest) advanceHeroTravel(h, dest.name, Math.floor(remMins / 60));
-    } else if (h.minutesSpentInTurn < 360) {
-      const idleText = typeof window.getAtmosphericIdleNote === "function"
-        ? window.getAtmosphericIdleNote(state, h)
-        : `[Фон]: ${h.name} провел остаток времени на месте.`;
-      h.logs.push({ type: "system", text: idleText });
-    }
-    h.minutesSpentInTurn = 0;
-  });
-  saveGame(); renderAll();
-}
-
-async function executeTimeSkip() {
-  pushUndo();
-  const hours = parseInt(document.getElementById("skipAmount").value, 10);
-  closeModal("skipModal");
-
-  if (typeof window.executeEnhancedTimeSkip === "function") {
-    const skipBtn = document.querySelector(".skip-btn");
-    if (skipBtn) { skipBtn.textContent = "⏳..."; skipBtn.disabled = true; }
-    await window.executeEnhancedTimeSkip(state, hours);
-    if (skipBtn) { skipBtn.textContent = "⏳ Перемотка"; skipBtn.disabled = false; }
-  } else {
-    state.locations = state.locations.filter(l => !l.temporary);
-    const yrs = Math.floor(hours / 8760); advanceWorldHours(hours);
-    state.heroes.forEach(h => { h.age += yrs; h.minutesSpentInTurn = 0; });
-  }
-  saveGame(); renderAll();
-}
-
-function advanceWorldHours(hrs) {
-  let tot = state.hourOfDay + hrs; state.day += Math.floor(tot / 24);
-  state.hourOfDay = Math.floor((tot % 24) / 6) * 6;
-  while (state.day > 365) { state.day -= 365; state.year += 1; }
-}
-window.advanceWorldHours = advanceWorldHours;
-
-function formatHeroClock(h) {
-  const tot = state.hourOfDay * 60 + h.minutesSpentInTurn;
-  return `${String(Math.floor((tot / 60) % 24)).padStart(2, '0')}:${String(tot % 60).padStart(2, '0')}`;
-}
-
-function switchTab(id, el) {
-  document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
-  document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
-  document.getElementById(id).classList.add("active"); el.classList.add("active");
-  if (id === "mapView") renderMap(); if (id === "heroView") renderHeroSheet();
-}
-function openModal(id) { document.getElementById(id).classList.add("open"); }
-function closeModal(id) { document.getElementById(id).classList.remove("open"); }
-
-function openSettings() {
-  if (typeof window.renderAiSettingsUI === "function") {
-    window.renderAiSettingsUI(state);
-  }
-  if (typeof window.renderLoreSettingsUI === "function") {
-    window.renderLoreSettingsUI(state);
-  }
-  renderSaveSlots();
-  openModal("settingsModal");
-}
-
-function renderSaveSlots() {
-  const container = document.getElementById("saveSlotsContainer");
-  container.innerHTML = "";
-  for (let i = 1; i <= 3; i++) {
-    const key = "godsim_slot_" + i;
-    let infoHtml = `<strong>Слот ${i}: Пусто</strong><span>Нет сохраненной хроники</span>`;
-    let hasData = false;
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw) {
-        const d = JSON.parse(raw);
-        const activeH = (d.heroes || []).find(h => h.id === d.activeHeroId) || (d.heroes && d.heroes[0]);
-        const heroLabel = activeH ? activeH.name : "Герой";
-        infoHtml = `<strong>Слот ${i}: Год ${d.year || 1}, День ${d.day || 1} (${heroLabel})</strong><span>${d.eraName || "Эпоха Рассвета"} • Сохранено: ${d.savedAt || ""}</span>`;
-        hasData = true;
-      }
-    } catch (e) {}
-    const row = document.createElement("div");
-    row.className = "slot-row";
-    row.innerHTML = `
-      <div class="slot-info">${infoHtml}</div>
-      <div class="slot-btns">
-        <button class="icon-btn" onclick="saveToSlot(${i})">Сохранить</button>
-        <button class="icon-btn" onclick="loadFromSlot(${i})" ${hasData ? "" : "disabled"}>Загрузить</button>
-        ${hasData ? `<button class="danger-btn" style="flex:0.4;" onclick="clearSlot(${i})">✕</button>` : ""}
-      </div>`;
-    container.appendChild(row);
-  }
-}
-
-function saveToSlot(slotNum) {
-  try {
-    const payload = JSON.parse(cloneWorldSnapshot());
-    const now = new Date();
-    payload.savedAt = now.toLocaleDateString("ru-RU") + " " + now.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-    localStorage.setItem("godsim_slot_" + slotNum, JSON.stringify(payload));
-    renderSaveSlots();
-  } catch (e) {
-    alert("Не удалось сохранить в слот: " + e.message);
-  }
-}
-
-function loadFromSlot(slotNum) {
-  try {
-    const raw = localStorage.getItem("godsim_slot_" + slotNum);
-    if (!raw) return;
-    pushUndo();
-    const d = JSON.parse(raw);
-    delete d.savedAt;
-    Object.assign(state, d);
-    saveGame();
-    renderAll();
-    closeModal("settingsModal");
-  } catch (e) {
-    alert("Ошибка загрузки слота: " + e.message);
-  }
-}
-
-function clearSlot(slotNum) {
-  if (confirm(`Очистить Слот ${slotNum}?`)) {
-    localStorage.removeItem("godsim_slot_" + slotNum);
-    renderSaveSlots();
-  }
-}
-
-function exportWorldFile() {
-  const payload = JSON.parse(cloneWorldSnapshot());
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `chronicles-gaze-y${state.year}-d${state.day}.json`;
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
-
-function importWorldFile(event) {
-  const file = event.target.files && event.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = function(e) {
-    try {
-      const parsed = JSON.parse(e.target.result);
-      if (!parsed.heroes || !parsed.locations) throw new Error("Неверный формат файла мира");
-      pushUndo();
-      Object.assign(state, parsed);
-      saveGame();
-      renderAll();
-      renderSaveSlots();
-      closeModal("settingsModal");
-    } catch (err) {
-      alert("Не удалось загрузить файл: " + err.message);
-    }
-    event.target.value = "";
+// Главное связующее ядро «Хроники Взора 2.0» (время, worldStamp, маршрутизация 3 ролей ИИ, Конструктор Мира и рендер)
+(function() {
+  const DEFAULT_STATE = {
+    year: 1, day: 1, hourOfDay: 8, minuteOfHour: 0,
+    fontScale: 1,
+    systemConfig: { enableCores: true, enableEvolution: true, mapBounds: "bounded", statPointsPerLevel: 3 },
+    activeLeaderId: "m1",
+    partyLocationId: "loc_village",
+    party: [],
+    worldMap: null,
+    worldNews: null,
+    factionMatrix: null,
+    factions: null,
+    factionReputation: null,
+    locationFame: null,
+    knownNpcs: null,
+    loreConfig: null,
+    aiProviders: null,
+    activeBattle: null,
+    logs: []
   };
-  reader.readAsText(file);
-}
 
-function saveSettings() {
-  state.willMode = document.getElementById("willModeSelect").value;
-  const fSel = document.getElementById("fontScaleSelect");
-  if (fSel) applyFontScale(fSel.value);
-  saveGame(); renderAll();
-}
+  const state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+  window.state = state;
 
-function saveGame() {
-  try { localStorage.setItem("godsim_save_v1", JSON.stringify(state)); } catch (e) {}
-}
-window.saveGame = saveGame;
+  const FONT_SCALES = [1, 1.15, 1.3, 1.5];
+  let undoStack = [];
+  const MAX_UNDO = 15;
 
-function loadGame() {
-  try {
-    const saved = localStorage.getItem("godsim_save_v1");
-    if (saved) {
-      Object.assign(state, JSON.parse(saved));
-      document.getElementById("willModeSelect").value = state.willMode || "reforge";
-    }
-  } catch (e) {}
-  applyFontScale(state.fontScale || 1);
-  if (typeof window.ensureAiConfig === "function") window.ensureAiConfig(state);
-  if (typeof window.ensureLoreConfig === "function") window.ensureLoreConfig(state);
-  if (typeof window.ensureRelationsData === "function") window.ensureRelationsData(state);
-}
-
-function resetWorld() {
-  if (confirm("Удалить текущий мир и начать заново? (API-ключи, настройки лора и слоты сохранятся)")) {
-    pushUndo();
-    Object.assign(state, JSON.parse(JSON.stringify(DEFAULT_WORLD)));
-    saveGame();
-    renderAll();
-    closeModal("settingsModal");
+  function formatClock() {
+    const h = String(state.hourOfDay || 0).padStart(2, "0");
+    const m = String(state.minuteOfHour || 0).padStart(2, "0");
+    return `${h}:${m}`;
   }
-}
 
-function initPwa() {
-  try {
-    const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="40" fill="#12100e"/><path d="M24 96 Q96 32 168 96 Q96 160 24 96 Z" fill="none" stroke="#d4af37" stroke-width="10"/><circle cx="96" cy="96" r="24" fill="#d4af37"/></svg>`;
-    const iconUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(iconSvg);
-    const manifest = {
-      name: "Хроники Взора",
-      short_name: "Хроники Взора",
-      start_url: location.pathname || ".",
-      display: "standalone",
-      background_color: "#12100e",
-      theme_color: "#12100e",
-      icons: [{ src: iconUrl, sizes: "192x192", type: "image/svg+xml" }]
+  window.addLogEntry = function(st, type, text, modelMeta = null) {
+    if (!Array.isArray(st.logs)) st.logs = [];
+    const entry = {
+      type,
+      text: String(text || ""),
+      time: formatClock(),
+      worldStamp: {
+        year: st.year, day: st.day, hour: st.hourOfDay,
+        locId: st.partyLocationId
+      }
     };
-    const link = document.createElement("link");
-    link.rel = "manifest";
-    link.href = "data:application/manifest+json;charset=utf-8," + encodeURIComponent(JSON.stringify(manifest));
-    document.head.appendChild(link);
-  } catch (e) {}
-}
+    if (modelMeta) entry.modelMeta = modelMeta;
+    st.logs.push(entry);
+    if (st.logs.length > 140) st.logs.shift();
+  };
 
-document.getElementById("playerInput").addEventListener("keypress", function(e) {
-  if (e.key === "Enter") handlePlayerAction();
-});
+  window.advanceWorldTime = function(st, minutes) {
+    const mins = Math.max(0, Math.round(Number(minutes) || 0));
+    if (mins === 0) return;
+    const prevTotalHours = st.day * 24 + st.hourOfDay;
+    let totalMin = (st.hourOfDay || 0) * 60 + (st.minuteOfHour || 0) + mins;
+    const addDays = Math.floor(totalMin / 1440);
+    totalMin = totalMin % 1440;
+    st.hourOfDay = Math.floor(totalMin / 60);
+    st.minuteOfHour = totalMin % 60;
+    st.day += addDays;
+    while (st.day > 365) {
+      st.day -= 365;
+      st.year += 1;
+    }
+    const newTotalHours = st.day * 24 + st.hourOfDay;
+    const hoursPassed = Math.max(0, newTotalHours - prevTotalHours) + (addDays > 0 ? 0 : mins / 60);
+    if (typeof window.runWorldSimulationTick === "function" && hoursPassed >= 0.5) {
+      window.runWorldSimulationTick(st, hoursPassed);
+    }
+  };
 
-initPwa();
-loadGame();
-renderAll();
+  function cloneSnapshot() {
+    return JSON.stringify({
+      year: state.year, day: state.day, hourOfDay: state.hourOfDay, minuteOfHour: state.minuteOfHour,
+      systemConfig: state.systemConfig, activeLeaderId: state.activeLeaderId,
+      partyLocationId: state.partyLocationId, party: state.party,
+      worldMap: state.worldMap, worldNews: state.worldNews, factionMatrix: state.factionMatrix,
+      factions: state.factions, factionReputation: state.factionReputation,
+      locationFame: state.locationFame, knownNpcs: state.knownNpcs,
+      loreConfig: state.loreConfig, logs: state.logs
+    });
+  }
+
+  window.pushUndo = function() {
+    undoStack.push(cloneSnapshot());
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    updateUndoBtn();
+  };
+
+  window.undoLastTurn = function() {
+    if (undoStack.length === 0) return;
+    const prev = JSON.parse(undoStack.pop());
+    Object.assign(state, prev);
+    state.activeBattle = null;
+    window.saveGame();
+    window.renderAll();
+  };
+
+  function updateUndoBtn() {
+    const btn = document.getElementById("undoBtn");
+    if (!btn) return;
+    btn.disabled = undoStack.length === 0;
+    btn.textContent = undoStack.length > 0 ? `↩ Отмена (${undoStack.length})` : "↩ Отмена";
+  }
+
+  window.setFontScale = function(val) {
+    const num = Number(val) || 1;
+    state.fontScale = num;
+    document.documentElement.style.setProperty("--font-scale", String(num));
+    const btn = document.getElementById("fontScaleQuickBtn");
+    if (btn) btn.textContent = "Аа " + Math.round(num * 100) + "%";
+    window.saveGame();
+  };
+
+  window.cycleFontScale = function() {
+    const cur = Number(state.fontScale) || 1;
+    const idx = FONT_SCALES.findIndex(s => Math.abs(s - cur) < 0.05);
+    window.setFontScale(FONT_SCALES[(idx + 1) % FONT_SCALES.length]);
+  };
+
+  function extractJson(raw) {
+    const cleaned = String(raw || "").replace(/```json|```/g, "").trim();
+    const f = cleaned.indexOf("{"), l = cleaned.lastIndexOf("}");
+    return JSON.parse(f !== -1 && l !== -1 ? cleaned.slice(f, l + 1) : cleaned);
+  }
+
+  async function runSpecializedAiTask(sysPrompt, userPrompt, temp = 0.15, maxTokens = 900) {
+    const providers = typeof window.ensureAiConfig === "function" ? window.ensureAiConfig(state) : [];
+    const active = providers.filter(p => p.enabled && (p.apiKey || "").trim());
+    for (const prov of active) {
+      const models = [prov.primaryModel, prov.fallbackModel].filter(Boolean);
+      for (const m of models) {
+        try {
+          if (prov.id === "google") {
+            const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(m) + ":generateContent?key=" + encodeURIComponent(prov.apiKey.trim());
+            const res = await fetch(url, {
+              method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(14000),
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: sysPrompt + "\n\nЗапрос: " + userPrompt }] }],
+                generationConfig: { responseMimeType: "application/json", maxOutputTokens: maxTokens, temperature: temp }
+              })
+            });
+            const data = await res.json();
+            if (data.candidates?.[0]?.content?.parts?.[0]?.text) return extractJson(data.candidates[0].content.parts[0].text);
+          } else {
+            const ep = prov.id === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions";
+            const res = await fetch(ep, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "Authorization": "Bearer " + prov.apiKey.trim() },
+              signal: AbortSignal.timeout(15000),
+              body: JSON.stringify({
+                model: m,
+                messages: [{ role: "system", content: sysPrompt }, { role: "user", content: userPrompt }],
+                max_tokens: maxTokens, temperature: temp
+              })
+            });
+            const data = await res.json();
+            if (data.choices?.[0]?.message?.content) return extractJson(data.choices[0].message.content);
+          }
+        } catch (e) {}
+      }
+    }
+    return null;
+  }
+
+  // Предбоевой анализатор (prepareBattleArena)
+  window.prepareAndLaunchBattle = async function(reason) {
+    const hasAi = typeof window.hasAnyActiveAiKey === "function" && window.hasAnyActiveAiKey(state);
+    const curLoc = state.worldMap?.locations.find(l => l.id === state.partyLocationId);
+    const areas = (curLoc && typeof window.getAreasAtPoint === "function") ? window.getAreasAtPoint(state, curLoc.x, curLoc.y) : [];
+    const primaryArea = areas.find(a => a.layer !== "civilization") || areas[0] || null;
+
+    let arenaData = null;
+    if (hasAi && typeof window.buildBattleAnalyzerPrompt === "function") {
+      window.addLogEntry(state, "system", "🔍 Предбоевой анализатор оценивает обстановку и состав врагов...");
+      window.renderStoryFeed();
+      const sys = window.buildBattleAnalyzerPrompt(state, reason);
+      arenaData = await runSpecializedAiTask(sys, reason || "Начать бой", 0.15, 950);
+    }
+
+    // Жёсткая защита от автолевелинга: ограничиваем уровень врагов уровнем локации/ареала
+    const minZoneLv = primaryArea ? primaryArea.minLv : (curLoc ? curLoc.minLv : 1);
+    const maxZoneLv = primaryArea ? primaryArea.maxLv : (curLoc ? curLoc.maxLv : 10);
+
+    if (arenaData && Array.isArray(arenaData.enemies) && arenaData.enemies.length > 0) {
+      arenaData.enemies.forEach(e => {
+        e.level = Math.max(minZoneLv, Math.min(maxZoneLv + 3, Number(e.level) || minZoneLv));
+      });
+      if (!arenaData.areaId && primaryArea) arenaData.areaId = primaryArea.id;
+    } else {
+      arenaData = {
+        battleTitle: reason || `Стычка (${curLoc ? curLoc.name : "Дикие земли"})`,
+        environment: curLoc ? `Местность: ${curLoc.name}` : "Лесная тропа",
+        areaId: primaryArea ? primaryArea.id : null,
+        canRetreat: true,
+        enemyRetreatPct: 30,
+        enemies: [
+          {
+            id: "e_auto1", name: primaryArea ? `Боец (${primaryArea.name})` : "Бродячий хищник",
+            species: "Монстр", level: minZoneLv, row: "front",
+            stats: { str: 9 + minZoneLv, agi: 9 + minZoneLv, vit: 9 + minZoneLv, int: 7, wis: 7, per: 9 },
+            onZeroHp: "dead",
+            lootTable: { gold: 6 + minZoneLv * 2, coreName: `Ядро сущности (F)`, coreChance: 0.4 }
+          }
+        ]
+      };
+    }
+
+    if (typeof window.launchBattleUI === "function") {
+      window.launchBattleUI(state, arenaData);
+    }
+  };
+
+  window.triggerManualBattle = function() {
+    window.pushUndo();
+    window.prepareAndLaunchBattle("Отряд инициировал бой в текущей локации");
+  };
+
+  window.onBattleClosedInStory = function(st, sum) {
+    const storyTab = document.querySelector('.tab[data-tab="storyView"]');
+    if (storyTab) window.switchTab("storyView", storyTab);
+    const resLabel = sum.winner === "ally" ? "Победа" : sum.winner === "retreat" ? "Отступление" : "Поражение";
+    window.addLogEntry(st, "system", `⚔ Итог боя «${sum.title}»: ${resLabel}. Опыт: +${sum.xpEach} XP, золото: +${sum.goldLoot}.`);
+    window.advanceWorldTime(st, 25);
+    window.saveGame();
+    window.renderAll();
+  };
+
+  window.handlePlayerAction = async function() {
+    const inp = document.getElementById("playerInput");
+    const text = (inp?.value || "").trim();
+    if (!text) return;
+
+    const leader = window.getActiveLeader(state);
+    if (!leader || leader.hp <= 0) {
+      alert("Выбранный лидер без сознания! Переключись на другого участника отряда в верхней панели.");
+      return;
+    }
+
+    window.pushUndo();
+    inp.value = "";
+    window.addLogEntry(state, "player", `[${leader.name}]: ${text}`);
+    window.renderStoryFeed();
+
+    const btn = document.getElementById("sendBtn");
+    if (btn) { btn.disabled = true; btn.textContent = "..."; }
+
+    const hasAi = typeof window.hasAnyActiveAiKey === "function" && window.hasAnyActiveAiKey(state);
+    if (hasAi && typeof window.buildNarratorPrompt === "function" && typeof window.executeCascadeAiTurn === "function") {
+      const sys = window.buildNarratorPrompt(state, text);
+      const res = await window.executeCascadeAiTurn(state, sys, `[${leader.name}]: ${text}`);
+      if (res.ok) {
+        try {
+          const p = extractJson(res.rawText);
+          window.addLogEntry(state, "world", p.scene_text || "...", res.modelMeta || null);
+          if (p.companion_reply && p.companion_reply.trim()) {
+            window.addLogEntry(state, "thought", `💬 ${p.companion_reply.trim()}`, res.modelMeta || null);
+          }
+          window.advanceWorldTime(state, p.minutes_spent || 15);
+          if (typeof window.grantMemberXp === "function") window.grantMemberXp(leader, p.xp_gain || 10);
+          if (typeof p.gold_delta === "number") leader.gold = Math.max(0, (leader.gold || 0) + p.gold_delta);
+          if (Array.isArray(p.items_add)) p.items_add.forEach(it => it && leader.inventory.push(it));
+          if (Array.isArray(p.items_remove)) {
+            p.items_remove.forEach(rem => {
+              const i = leader.inventory.findIndex(x => x.toLowerCase().includes(String(rem).toLowerCase()));
+              if (i !== -1) leader.inventory.splice(i, 1);
+            });
+          }
+          if (p.move_to_location && state.worldMap) {
+            const dest = state.worldMap.locations.find(l => l.name.toLowerCase().includes(p.move_to_location.toLowerCase()));
+            if (dest) state.partyLocationId = dest.id;
+          }
+          if (p.lore_entry && p.lore_entry.title && p.lore_entry.text && typeof window.addLorebookEntry === "function") {
+            window.addLorebookEntry(state, p.lore_entry.title, p.lore_entry.keys, p.lore_entry.text);
+          }
+          if (typeof window.applyRelationsDelta === "function") window.applyRelationsDelta(state, p);
+          if (p.start_battle) {
+            if (btn) { btn.disabled = false; btn.textContent = "Ход"; }
+            window.saveGame();
+            window.renderAll();
+            await window.prepareAndLaunchBattle(p.battle_reason || "Внезапная стычка");
+            return;
+          }
+        } catch (err) {
+          window.addLogEntry(state, "system", `Ошибка разбора ответа ИИ: ${err.message}`);
+        }
+      } else {
+        window.addLogEntry(state, "system", "ИИ недоступен (офлайн-режим): " + (res.errorsLog || []).join(" | "));
+      }
+    } else {
+      // Офлайн-песочница
+      window.advanceWorldTime(state, 20);
+      window.addLogEntry(state, "world", `${leader.name} действует согласно обстановке («${text}»). Вокруг слышен шум ветра и далёкие звуки тракта.`);
+      if (/бой|атак|напа|удар/i.test(text)) {
+        if (btn) { btn.disabled = false; btn.textContent = "Ход"; }
+        window.saveGame();
+        window.renderAll();
+        await window.prepareAndLaunchBattle("Стычка в локации");
+        return;
+      }
+    }
+
+    if (btn) { btn.disabled = false; btn.textContent = "Ход"; }
+    window.saveGame();
+    window.renderAll();
+  };
+
+  window.partyRest = function(hours) {
+    window.pushUndo();
+    window.advanceWorldTime(state, hours * 60);
+    const ratio = hours >= 8 ? 1.0 : 0.35;
+    state.party.forEach(m => {
+      if (m.statusEffects.includes("Погиб") || m.statusEffects.includes("В плену")) return;
+      m.hp = Math.min(m.maxHp, Math.max(1, m.hp + Math.round(m.maxHp * ratio)));
+      m.mp = Math.min(m.maxMp, m.mp + Math.round(m.maxMp * ratio)));
+      if (hours >= 8) {
+        m.statusEffects = m.statusEffects.filter(e => e !== "Тяжёлое ранение");
+      }
+    });
+    window.addLogEntry(state, "system", hours >= 8 ? "🛏 Отряд разбил лагерь на полноценный ночлег (8 ч.): HP/MP и раны восстановлены." : "🔥 Короткий привал (2 ч.): силы частично восстановлены.");
+    window.saveGame();
+    window.renderAll();
+  };
+
+  window.executeTimeSkip = function() {
+    const hrs = Number(document.getElementById("skipAmount")?.value) || 24;
+    window.closeModal("skipModal");
+    window.pushUndo();
+    window.advanceWorldTime(state, hrs * 60);
+    state.party.forEach(m => {
+      if (!m.statusEffects.includes("Погиб") && !m.statusEffects.includes("В плену")) {
+        m.hp = m.maxHp; m.mp = m.maxMp; m.statusEffects = [];
+      }
+    });
+    window.addLogEntry(state, "system", `⏳ Перемотка времени (+${hrs} ч.): мир изменился, отряд восстановил силы.`);
+    window.saveGame();
+    window.renderAll();
+  };
+
+  window.openWorldBuilder = function() {
+    window.openModal("worldBuilderModal");
+  };
+
+  window.createNewWorldFromBuilder = function() {
+    window.pushUndo();
+    const genre = document.getElementById("wbGenre")?.value || "litrpg_classic";
+    const bounds = document.getElementById("wbBounds")?.value || "bounded";
+    const enCores = Boolean(document.getElementById("wbCores")?.checked);
+    const enEvo = Boolean(document.getElementById("wbEvo")?.checked);
+    const laws = (document.getElementById("wbLaws")?.value || "").trim();
+    const seedLines = (document.getElementById("wbPartySeed")?.value || "").split("\n").map(s => s.trim()).filter(Boolean);
+
+    state.year = 1; state.day = 1; state.hourOfDay = 8; state.minuteOfHour = 0;
+    state.systemConfig = { enableCores: enCores, enableEvolution: enEvo, mapBounds: bounds, statPointsPerLevel: 3 };
+    state.worldMap = null; state.worldNews = null; state.factionMatrix = null;
+    state.factions = null; state.factionReputation = null; state.locationFame = null; state.knownNpcs = null;
+    state.loreConfig = { genre, worldLaws: laws, lorebook: [] };
+    state.logs = [];
+    state.activeBattle = null;
+
+    if (seedLines.length > 0 && typeof window.createPartyMember === "function") {
+      state.party = seedLines.slice(0, 6).map((line, i) => {
+        const parts = line.split("|").map(x => x.trim());
+        const race = parts[1] || "Человек";
+        const isMon = !/человек|эльф|дворф|гном|полурослик/i.test(race);
+        return window.createPartyMember({
+          id: "m_" + (i + 1),
+          name: parts[0] || ("Герой " + (i + 1)),
+          species: race,
+          isMonster: isMon,
+          role: parts[2] || "Авантюрист",
+          appearance: parts[3] || "Снаряжение путника.",
+          row: i % 2 === 0 ? "front" : "back"
+        });
+      });
+      state.activeLeaderId = state.party[0].id;
+    } else {
+      state.party = [];
+      window.ensurePartyState(state);
+    }
+
+    window.ensureMapData(state);
+    window.ensureWorldSimData(state);
+    window.ensureRelationsState(state);
+    window.addLogEntry(state, "world", "Новый мир сотворён! Отряд стоит у трактира «Сломанный щит» в поселении Речной Брод, готовый выбрать свой путь.");
+    window.closeModal("worldBuilderModal");
+    window.saveGame();
+    window.renderAll();
+  };
+
+  window.renderStoryFeed = function() {
+    const feed = document.getElementById("storyFeed");
+    if (!feed) return;
+    feed.innerHTML = "";
+    (state.logs || []).forEach(entry => {
+      const div = document.createElement("div");
+      div.className = `msg ${entry.type}`;
+      div.innerHTML = `<div class="msg-head"><span>${entry.time || ""}</span></div><div>${entry.text}</div>`;
+      if (typeof window.attachRatingToMessageElement === "function") {
+        window.attachRatingToMessageElement(div, entry, state, window.getActiveLeader(state));
+      }
+      feed.appendChild(div);
+    });
+    feed.scrollTop = feed.scrollHeight;
+
+    const ticker = document.getElementById("newsTicker");
+    if (ticker && typeof window.getNewsTickerText === "function") {
+      ticker.textContent = window.getNewsTickerText(state);
+    }
+  };
+
+  window.renderAll = function() {
+    window.ensurePartyState && window.ensurePartyState(state);
+    window.ensureMapData && window.ensureMapData(state);
+    window.ensureWorldSimData && window.ensureWorldSimData(state);
+    window.ensureRelationsState && window.ensureRelationsState(state);
+    window.ensureLoreState && window.ensureLoreState(state);
+
+    const curLoc = state.worldMap?.locations.find(l => l.id === state.partyLocationId);
+    const hasAi = typeof window.hasAnyActiveAiKey === "function" && window.hasAnyActiveAiKey(state);
+    const tEl = document.getElementById("worldTimeDisplay");
+    const sEl = document.getElementById("worldSubDisplay");
+    if (tEl) tEl.textContent = `Год ${state.year}, День ${state.day} • ${formatClock()}`;
+    if (sEl) sEl.textContent = `${curLoc ? curLoc.name : "Мир"} • ${hasAi ? "ИИ активен" : "Офлайн"}`;
+
+    window.renderPartyBar && window.renderPartyBar(state);
+    window.renderStoryFeed();
+    window.renderWorldMap && window.renderWorldMap(state);
+    window.renderCombatPane && window.renderCombatPane(state);
+    window.renderPartyPane && window.renderPartyPane(state);
+    window.renderEditorPane && window.renderEditorPane(state);
+    updateUndoBtn();
+  };
+
+  window.switchTab = function(id, el) {
+    document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+    document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+    document.getElementById(id)?.classList.add("active");
+    el?.classList.add("active");
+    if (id === "mapView" && window.renderWorldMap) window.renderWorldMap(state);
+    if (id === "combatView" && window.renderCombatPane) window.renderCombatPane(state);
+    if (id === "partyView" && window.renderPartyPane) window.renderPartyPane(state);
+    if (id === "editorView" && window.renderEditorPane) window.renderEditorPane(state);
+  };
+
+  window.openModal = id => document.getElementById(id)?.classList.add("open");
+  window.closeModal = id => document.getElementById(id)?.classList.remove("open");
+
+  window.openSettings = function() {
+    window.renderAiSettingsUI && window.renderAiSettingsUI(state);
+    window.renderLoreSettingsUI && window.renderLoreSettingsUI(state);
+    renderSaveSlots();
+    window.openModal("settingsModal");
+  };
+
+  function renderSaveSlots() {
+    const box = document.getElementById("saveSlotsContainer");
+    if (!box) return;
+    box.innerHTML = "";
+    for (let i = 1; i <= 3; i++) {
+      const raw = localStorage.getItem("cv2_slot_" + i);
+      const info = raw ? `Слот ${i}: сохранён` : `Слот ${i}: пусто`;
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex; justify-content:space-between; align-items:center; background:var(--bg); border:1px solid var(--border); border-radius:7px; padding:6px 8px; font-size:11px;";
+      row.innerHTML = `<span>${info}</span><div style="display:flex; gap:4px;">
+        <button class="icon-btn" onclick="saveSlot(${i})">Сохр.</button>
+        <button class="icon-btn" onclick="loadSlot(${i})" ${raw ? "" : "disabled"}>Загр.</button>
+      </div>`;
+      box.appendChild(row);
+    }
+  }
+
+  window.saveSlot = i => { localStorage.setItem("cv2_slot_" + i, cloneSnapshot()); renderSaveSlots(); };
+  window.loadSlot = i => {
+    const raw = localStorage.getItem("cv2_slot_" + i);
+    if (!raw) return;
+    window.pushUndo();
+    Object.assign(state, JSON.parse(raw));
+    state.activeBattle = null;
+    window.saveGame(); window.renderAll(); window.closeModal("settingsModal");
+  };
+
+  window.saveSettings = function() { window.saveGame(); window.renderAll(); };
+  window.saveGame = function() { try { localStorage.setItem("cv2_autosave", JSON.stringify(state)); } catch (e) {} };
+
+  window.exportWorldFile = function() {
+    const blob = new Blob([cloneSnapshot()], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `chronicles-v2-y${state.year}-d${state.day}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  window.importWorldFile = function(ev) {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    const r = new FileReader();
+    r.onload = e => {
+      try {
+        window.pushUndo();
+        Object.assign(state, JSON.parse(e.target.result));
+        state.activeBattle = null;
+        window.saveGame(); window.renderAll();
+      } catch (err) { alert("Ошибка файла: " + err.message); }
+      ev.target.value = "";
+    };
+    r.readAsText(file);
+  };
+
+  window.resetWorld = function() {
+    if (!confirm("Сбросить мир к начальному состоянию? (API-ключи сохранятся)")) return;
+    const keys = state.aiProviders;
+    Object.assign(state, JSON.parse(JSON.stringify(DEFAULT_STATE)));
+    state.aiProviders = keys;
+    window.ensurePartyState(state);
+    window.ensureMapData(state);
+    window.addLogEntry(state, "world", "Утро в Речном Броде. Отряд собирается у трактира «Сломанный щит», обсуждая свежие вести с трактов.");
+    window.saveGame(); window.renderAll(); window.closeModal("settingsModal");
+  };
+
+  function boot() {
+    try {
+      const saved = localStorage.getItem("cv2_autosave");
+      if (saved) Object.assign(state, JSON.parse(saved));
+      state.activeBattle = null;
+    } catch (e) {}
+    window.setFontScale(state.fontScale || 1);
+    window.ensurePartyState && window.ensurePartyState(state);
+    window.ensureMapData && window.ensureMapData(state);
+    window.ensureWorldSimData && window.ensureWorldSimData(state);
+    window.ensureRelationsState && window.ensureRelationsState(state);
+    window.ensureLoreState && window.ensureLoreState(state);
+    if (!state.logs || state.logs.length === 0) {
+      window.addLogEntry(state, "world", "Утро в Речном Броде. Отряд собирается у трактира «Сломанный щит», готовый выбрать свой путь.");
+    }
+    document.getElementById("playerInput")?.addEventListener("keypress", e => {
+      if (e.key === "Enter") window.handlePlayerAction();
+    });
+    window.renderAll();
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+})();
