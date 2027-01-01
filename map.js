@@ -64,94 +64,39 @@
 
   window.ensureMapData = function(st) {
     if (!st.mapFilters) st.mapFilters = { wild: true, underground: true, shadow: false };
-    if (!st.worldMap) {
-      const landPts = makeSmoothLandmass(CENTER, CENTER, 520, 440, 1.2);
-      const ridge = [
-        { x: CENTER - 140, y: CENTER - 260 },
-        { x: CENTER - 40, y: CENTER - 160 },
-        { x: CENTER + 60, y: CENTER - 80 },
-        { x: CENTER + 180, y: CENTER - 120 }
-      ];
-      const river = [
-        { x: CENTER - 40, y: CENTER - 160 },
-        { x: CENTER - 20, y: CENTER - 40 },
-        { x: CENTER + 25, y: CENTER + 90 },
-        { x: CENTER + 60, y: CENTER + 260 },
-        { x: CENTER + 85, y: CENTER + 410 }
-      ];
+    if (!st.worldMap || typeof st.worldMap !== "object") {
       st.worldMap = {
-        landmasses: [{ id: "lm_1", name: "Континент Астерия", points: landPts }],
-        ridges: [{ id: "rg_1", name: "Северный Хребет", points: ridge }],
-        rivers: [{ id: "rv_1", name: "Серебряная Река", points: river }],
+        landmasses: [{ id: "lm_1", name: "Континент Астерия", points: makeSmoothLandmass(CENTER, CENTER, 520, 440, 1.2) }],
+        ridges: [{ id: "rg_1", name: "Северный Хребет", points: [{ x: CENTER - 140, y: CENTER - 260 }, { x: CENTER - 40, y: CENTER - 160 }, { x: CENTER + 60, y: CENTER - 80 }, { x: CENTER + 180, y: CENTER - 120 }] }],
+        rivers: [{ id: "rv_1", name: "Серебряная Река", points: [{ x: CENTER - 40, y: CENTER - 160 }, { x: CENTER - 20, y: CENTER - 40 }, { x: CENTER + 25, y: CENTER + 90 }, { x: CENTER + 60, y: CENTER + 260 }, { x: CENTER + 85, y: CENTER + 410 }] }],
         locations: [
-          {
-            id: "loc_port", name: "Порт Аркадия", biome: "coast", kind: "port",
-            x: CENTER + 85, y: CENTER + 385, minLv: 1, maxLv: 12, factionId: "f_league",
-            status: "Процветает", garrisonLv: 18,
-            objects: ["Гильдия Авантюристов", "Таверна «Солёный якорь»", "Кузница", "Рынок", "Портовые доки"]
-          },
-          {
-            id: "loc_village", name: "Речной Брод", biome: "plains", kind: "village",
-            x: CENTER + 15, y: CENTER + 70, minLv: 1, maxLv: 8, factionId: "f_valor",
-            status: "Укреплён частоколом", garrisonLv: 10,
-            objects: ["Трактир «Сломанный щит»", "Лавка травника", "Сторожевая башня", "Старый мост"]
-          },
-          {
-            id: "loc_fort", name: "Форт Перевал", biome: "mountains", kind: "fort",
-            x: CENTER - 35, y: CENTER - 145, minLv: 12, maxLv: 25, factionId: "f_valor",
-            status: "Боевая готовность", garrisonLv: 26,
-            objects: ["Казармы гарнизона", "Арсенал", "Сигнальная башня", "Горные врата"]
-          },
-          {
-            id: "loc_lair_gob", name: "Пещеры Кривого Клыка", biome: "forest", kind: "lair",
-            x: CENTER - 170, y: CENTER + 30, minLv: 4, maxLv: 10, factionId: "f_goblin_kfang",
-            status: "Активное логово", garrisonLv: 10,
-            objects: ["Замаскированный лаз", "Караульный грот", "Тронный зал вожака", "Склад награбленного"]
-          },
-          {
-            id: "loc_rift", name: "Разлом Пепельного Пика", biome: "mountains", kind: "rift",
-            x: CENTER + 185, y: CENTER - 135, minLv: 45, maxLv: 75, factionId: "f_abyss",
-            status: "Очаг высокого давления", garrisonLv: 70,
-            objects: ["Край разлома", "Кристаллические жилы", "Гнездо Древней Виверны"]
-          }
+          { id: "loc_port", name: "Порт Аркадия", biome: "coast", kind: "port", x: CENTER + 85, y: CENTER + 385, minLv: 1, maxLv: 12, factionId: "f_league", status: "Процветает", garrisonLv: 18, objects: ["Гильдия Авантюристов", "Таверна «Солёный якорь»", "Кузница", "Рынок", "Портовые доки"] },
+          { id: "loc_village", name: "Речной Брод", biome: "plains", kind: "village", x: CENTER + 15, y: CENTER + 70, minLv: 1, maxLv: 8, factionId: "f_valor", status: "Укреплён частоколом", garrisonLv: 10, objects: ["Трактир «Сломанный щит»", "Лавка травника", "Сторожевая башня", "Старый мост"] },
+          { id: "loc_fort", name: "Форт Перевал", biome: "mountains", kind: "fort", x: CENTER - 35, y: CENTER - 145, minLv: 12, maxLv: 25, factionId: "f_valor", status: "Боевая готовность", garrisonLv: 26, objects: ["Казармы гарнизона", "Арсенал", "Сигнальная башня", "Горные врата"] },
+          { id: "loc_lair_gob", name: "Пещеры Кривого Клыка", biome: "forest", kind: "lair", x: CENTER - 170, y: CENTER + 30, minLv: 4, maxLv: 10, factionId: "f_goblin_kfang", status: "Активное логово", garrisonLv: 10, objects: ["Замаскированный лаз", "Караульный грот", "Тронный зал вожака", "Склад награбленного"] },
+          { id: "loc_rift", name: "Разлом Пепельного Пика", biome: "mountains", kind: "rift", x: CENTER + 185, y: CENTER - 135, minLv: 45, maxLv: 75, factionId: "f_abyss", status: "Очаг высокого давления", garrisonLv: 70, objects: ["Край разлома", "Кристаллические жилы", "Гнездо Древней Виверны"] }
         ],
-        routes: [
-          { from: "loc_port", to: "loc_village", danger: "low" },
-          { from: "loc_village", to: "loc_fort", danger: "medium" }
-        ],
+        routes: [{ from: "loc_port", to: "loc_village", danger: "low" }, { from: "loc_village", to: "loc_fort", danger: "medium" }],
         areas: [
-          {
-            id: "ar_valor", name: "Владения Королевства Валор", factionId: "f_valor",
-            layer: "civilization", mode: "settled", cx: CENTER - 10, cy: CENTER - 30, rx: 230, ry: 220,
-            color: "rgba(74, 144, 226, 0.14)", stroke: "#4a90e2", minLv: 1, maxLv: 20,
-            population: 500, maxPopulation: 500, pressure: 15, alertLevel: 0, coreLocId: "loc_fort"
-          },
-          {
-            id: "ar_goblins", name: "Охотничьи угодья племени Кривого Клыка", factionId: "f_goblin_kfang",
-            layer: "wild", mode: "settled", cx: CENTER - 165, cy: CENTER + 40, rx: 125, ry: 110,
-            color: "rgba(230, 126, 34, 0.18)", stroke: "#e67e22", minLv: 4, maxLv: 10,
-            population: 92, maxPopulation: 100, pressure: 48, alertLevel: 0, coreLocId: "loc_lair_gob",
-            note: "Вытеснены с северных гор; присматриваются к лесам у Речного Брода."
-          },
-          {
-            id: "ar_wolves", name: "Кочевая стая Пепельных Волков", factionId: "f_beasts",
-            layer: "wild", mode: "nomadic", cx: CENTER + 135, cy: CENTER + 140, rx: 110, ry: 95,
-            color: "rgba(155, 89, 182, 0.16)", stroke: "#9b59b6", minLv: 3, maxLv: 7,
-            population: 28, maxPopulation: 35, pressure: 20, alertLevel: 0, coreLocId: null,
-            note: "Кочующая стая без постоянного логова."
-          },
-          {
-            id: "ar_kobolds", name: "Подземные штольни кобольдов", factionId: "f_kobolds",
-            layer: "underground", mode: "settled", cx: CENTER + 20, cy: CENTER + 65, rx: 95, ry: 85,
-            color: "rgba(149, 165, 166, 0.15)", stroke: "#95a5a6", minLv: 6, maxLv: 14,
-            population: 65, maxPopulation: 80, pressure: 10, alertLevel: 0, coreLocId: null,
-            note: "Скрытый подземный ярус под долиной Речного Брода."
-          }
+          { id: "ar_valor", name: "Владения Королевства Валор", factionId: "f_valor", layer: "civilization", mode: "settled", cx: CENTER - 10, cy: CENTER - 30, rx: 230, ry: 220, color: "rgba(74, 144, 226, 0.14)", stroke: "#4a90e2", minLv: 1, maxLv: 20, population: 500, maxPopulation: 500, pressure: 15, alertLevel: 0, coreLocId: "loc_fort" },
+          { id: "ar_goblins", name: "Охотничьи угодья племени Кривого Клыка", factionId: "f_goblin_kfang", layer: "wild", mode: "settled", cx: CENTER - 165, cy: CENTER + 40, rx: 125, ry: 110, color: "rgba(230, 126, 34, 0.18)", stroke: "#e67e22", minLv: 4, maxLv: 10, population: 92, maxPopulation: 100, pressure: 48, alertLevel: 0, coreLocId: "loc_lair_gob", note: "Вытеснены с северных гор; присматриваются к лесам у Речного Брода." },
+          { id: "ar_wolves", name: "Кочевая стая Пепельных Волков", factionId: "f_beasts", layer: "wild", mode: "nomadic", cx: CENTER + 135, cy: CENTER + 140, rx: 110, ry: 95, color: "rgba(155, 89, 182, 0.16)", stroke: "#9b59b6", minLv: 3, maxLv: 7, population: 28, maxPopulation: 35, pressure: 20, alertLevel: 0, coreLocId: null, note: "Кочующая стая без постоянного логова." },
+          { id: "ar_kobolds", name: "Подземные штольни кобольдов", factionId: "f_kobolds", layer: "underground", mode: "settled", cx: CENTER + 20, cy: CENTER + 65, rx: 95, ry: 85, color: "rgba(149, 165, 166, 0.15)", stroke: "#95a5a6", minLv: 6, maxLv: 14, population: 65, maxPopulation: 80, pressure: 10, alertLevel: 0, coreLocId: null, note: "Скрытый подземный ярус под долиной Речного Брода." }
         ]
       };
     }
-    if (!st.partyLocationId || !st.worldMap.locations.some(l => l.id === st.partyLocationId)) {
-      st.partyLocationId = st.worldMap.locations[1] ? st.worldMap.locations[1].id : st.worldMap.locations[0].id;
+    const wm = st.worldMap;
+    if (!Array.isArray(wm.landmasses) || wm.landmasses.length === 0) {
+      wm.landmasses = [{ id: "lm_auto", name: "Материк", points: makeSmoothLandmass(CENTER, CENTER, 560, 480, 0.8) }];
+    }
+    if (!Array.isArray(wm.rivers)) wm.rivers = [];
+    if (!Array.isArray(wm.ridges)) wm.ridges = [];
+    if (!Array.isArray(wm.locations)) wm.locations = [];
+    if (!Array.isArray(wm.routes)) wm.routes = [];
+    if (!Array.isArray(wm.areas)) wm.areas = [];
+
+    if (wm.locations.length > 0 && (!st.partyLocationId || !wm.locations.some(l => l.id === st.partyLocationId))) {
+      st.partyLocationId = wm.locations[1] ? wm.locations[1].id : wm.locations[0].id;
     }
   };
 
@@ -168,6 +113,7 @@
     window.ensureMapData(st);
     const wm = st.worldMap;
     const cur = wm.locations.find(l => l.id === st.partyLocationId) || wm.locations[0];
+    if (!cur) return "ТЕКУЩАЯ ЛОКАЦИЯ: Неизведанные земли.";
     const activeAreas = window.getAreasAtPoint(st, cur.x, cur.y);
 
     const others = wm.locations
@@ -179,9 +125,7 @@
         const dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "восток" : "запад") : (dy > 0 ? "юг" : "север");
         return { dist, text: `${l.name} (${dir}, ~${hrs} ч. пути, угроза Lv.${l.minLv}-${l.maxLv}, статус: ${l.status})` };
       })
-      .sort((a, b) => a.dist - b.dist)
-      .slice(0, 3)
-      .map(x => x.text);
+      .sort((a, b) => a.dist - b.dist).slice(0, 3).map(x => x.text);
 
     const areasText = activeAreas.length > 0
       ? activeAreas.map(a => `${a.name} [слой: ${a.layer}, Lv.${a.minLv}-${a.maxLv}, популяция ~${a.population}, давление: ${a.pressure}%]`).join("; ")
@@ -209,6 +153,21 @@
     updateViewBox(svg);
   }
 
+  window.resetMapCamera = function() {
+    cam.initialized = false;
+  };
+
+  function ensureSvgElement(container) {
+    let svg = document.getElementById("worldMap");
+    if (!svg) {
+      svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.id = "worldMap";
+      svg.setAttribute("preserveAspectRatio", "xMidYMid slice");
+      container.appendChild(svg);
+    }
+    return svg;
+  }
+
   function bindMapInteractions(st, container, svg) {
     if (svg.dataset.bound === "1") return;
     svg.dataset.bound = "1";
@@ -226,7 +185,7 @@
     const toggleFilter = (key, btnId) => {
       const s = window.state;
       s.mapFilters[key] = !s.mapFilters[key];
-      document.getElementById(btnId).classList.toggle("active", s.mapFilters[key]);
+      document.getElementById(btnId)?.classList.toggle("active", s.mapFilters[key]);
       window.renderWorldMap(s);
     };
     document.getElementById("fltWild").onclick = () => toggleFilter("wild", "fltWild");
@@ -340,16 +299,15 @@
     if (typeof window.addLogEntry === "function") {
       window.addLogEntry(st, "system", `🧭 Отряд совершил переход: ${cur.name} → ${dest.name} (${hrs} ч. пути).`);
     }
-    window.saveGame && window.saveGame();
-    window.renderAll && window.renderAll();
+    window.bus && window.bus.emit("state:changed", st);
   };
 
   window.renderWorldMap = function(st) {
     injectMapStyles();
     window.ensureMapData(st);
     const container = document.getElementById("mapContainer");
-    const svg = document.getElementById("worldMap");
-    if (!container || !svg) return;
+    if (!container) return;
+    const svg = ensureSvgElement(container);
     bindMapInteractions(st, container, svg);
     if (!cam.initialized) { centerOnParty(st, svg); cam.initialized = true; }
     else updateViewBox(svg);
@@ -359,8 +317,7 @@
 
     const landSvg = wm.landmasses.map(lm => {
       const path = pointsToSmoothPath(lm.points);
-      return `<path d="${path}" fill="#2b4c5e" stroke="#4a7c96" stroke-width="18" opacity="0.5"/>
-              <path d="${path}" fill="#dfd2b5" stroke="#9e8963" stroke-width="3"/>`;
+      return `<path d="${path}" fill="#2b4c5e" stroke="#4a7c96" stroke-width="18" opacity="0.5"/><path d="${path}" fill="#dfd2b5" stroke="#9e8963" stroke-width="3"/>`;
     }).join("");
 
     const riversSvg = wm.rivers.map(rv => {
@@ -368,9 +325,7 @@
       return `<path d="${d}" fill="none" stroke="#4b89ac" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
     }).join("");
 
-    const ridgesSvg = wm.ridges.map(rg => {
-      return rg.points.map(p => `<text x="${p.x}" y="${p.y}" text-anchor="middle" font-size="22" fill="#6e6254">⛰</text>`).join("");
-    }).join("");
+    const ridgesSvg = wm.ridges.map(rg => rg.points.map(p => `<text x="${p.x}" y="${p.y}" text-anchor="middle" font-size="22" fill="#6e6254">⛰</text>`).join("")).join("");
 
     const areasSvg = wm.areas.map(a => {
       if (a.layer !== "civilization" && !st.mapFilters[a.layer]) return "";
@@ -390,34 +345,14 @@
       const b = BIOMES[loc.biome] || BIOMES.plains;
       const isCur = loc.id === st.partyLocationId;
       const sub = showDetails ? `<text x="${loc.x}" y="${loc.y - 12}" text-anchor="middle" font-size="11" font-weight="700" fill="#1e160d">${b.icon} ${loc.name} [Lv.${loc.minLv}-${loc.maxLv}]</text>` : "";
-      return `<g class="wm-loc" data-id="${loc.id}" style="cursor:pointer;">
-        <circle cx="${loc.x}" cy="${loc.y}" r="16" fill="transparent"/>
-        <circle cx="${loc.x}" cy="${loc.y}" r="${isCur ? 8 : 6}" fill="${isCur ? "#d4af37" : "#2b2015"}" stroke="#fff" stroke-width="1.6"/>
-        ${sub}
-      </g>`;
+      return `<g class="wm-loc" data-id="${loc.id}" style="cursor:pointer;"><circle cx="${loc.x}" cy="${loc.y}" r="16" fill="transparent"/><circle cx="${loc.x}" cy="${loc.y}" r="${isCur ? 8 : 6}" fill="${isCur ? "#d4af37" : "#2b2015"}" stroke="#fff" stroke-width="1.6"/>${sub}</g>`;
     }).join("");
 
     const curLoc = wm.locations.find(l => l.id === st.partyLocationId) || wm.locations[0];
     const perBonus = (window.getActiveLeader ? (window.getActiveLeader(st).stats.per || 10) : 10) * 14;
-    const fogSpots = wm.locations.map(l => `<circle cx="${l.x}" cy="${l.y}" r="${l.id === curLoc.id ? 190 + perBonus : 145}" fill="url(#wmFog)"/>`).join("");
+    const fogSpots = wm.locations.map(l => `<circle cx="${l.x}" cy="${l.y}" r="${curLoc && l.id === curLoc.id ? 190 + perBonus : 145}" fill="url(#wmFog)"/>`).join("");
 
-    svg.innerHTML = `
-      <defs>
-        <radialGradient id="wmFog">
-          <stop offset="68%" stop-color="#fff" stop-opacity="1"/>
-          <stop offset="100%" stop-color="#000" stop-opacity="0"/>
-        </radialGradient>
-        <mask id="wmMask">
-          <rect x="0" y="0" width="${WORLD_SIZE}" height="${WORLD_SIZE}" fill="black"/>
-          ${fogSpots}
-        </mask>
-      </defs>
-      <rect x="0" y="0" width="${WORLD_SIZE}" height="${WORLD_SIZE}" fill="#14191d"/>
-      <g mask="url(#wmMask)">
-        <rect x="0" y="0" width="${WORLD_SIZE}" height="${WORLD_SIZE}" fill="#1e3847"/>
-        ${landSvg}${riversSvg}${ridgesSvg}${areasSvg}${routesSvg}${locsSvg}
-      </g>
-    `;
+    svg.innerHTML = `<defs><radialGradient id="wmFog"><stop offset="68%" stop-color="#fff" stop-opacity="1"/><stop offset="100%" stop-color="#000" stop-opacity="0"/></radialGradient><mask id="wmMask"><rect x="0" y="0" width="${WORLD_SIZE}" height="${WORLD_SIZE}" fill="black"/>${fogSpots}</mask></defs><rect x="0" y="0" width="${WORLD_SIZE}" height="${WORLD_SIZE}" fill="#14191d"/><g mask="url(#wmMask)"><rect x="0" y="0" width="${WORLD_SIZE}" height="${WORLD_SIZE}" fill="#1e3847"/>${landSvg}${riversSvg}${ridgesSvg}${areasSvg}${routesSvg}${locsSvg}</g>`;
 
     svg.querySelectorAll(".wm-loc").forEach(el => {
       el.addEventListener("click", e => {

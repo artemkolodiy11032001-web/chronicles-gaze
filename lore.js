@@ -4,6 +4,7 @@
     litrpg_classic: "Классическое ЛитРПГ / Фэнтези (Система, ранги, гильдии)",
     dark_fantasy: "Тёмное фэнтези (Суровый мир, проклятия, высокая цена магии)",
     monster_evo: "Путь чудовища и эволюции (Выживание стаи, поглощение ядер, мутации)",
+    custom: "Свободная авторская песочница (Строго по законам пользователя)",
     sandbox_free: "Свободная авторская песочница (Строго по законам пользователя)"
   };
 
@@ -60,10 +61,10 @@
   window.buildNarratorPrompt = function(st, playerActionText) {
     window.ensureLoreState(st);
     const genreDesc = GENRE_LABELS[st.loreConfig.genre] || GENRE_LABELS.litrpg_classic;
-    const partyBlock = window.getPartyContextForAi ? window.getPartyContextForAi(st) : "";
+    const partyBlock = window.buildPartyPromptContext ? window.buildPartyPromptContext(st) : "";
     const geoBlock = window.getGeoContextForAi ? window.getGeoContextForAi(st) : "";
-    const relBlock = window.getRelationsContextForAi ? window.getRelationsContextForAi(st) : "";
-    const newsBlock = (st.worldNews || []).slice(-3).map(n => `[День ${n.day}] ${n.text}`).join(" | ");
+    const relBlock = window.getRelationsPromptContext ? window.getRelationsPromptContext(st) : "";
+    const newsBlock = (st.worldNews || []).slice(-3).map(n => `[${n.stamp || ("День " + st.day)}] ${n.text}`).join(" | ");
     const loreBlock = window.getRelevantLorebookBlock(st, playerActionText + " " + geoBlock);
     const recentLogs = (st.logs || []).slice(-6).map(l => `[${l.time}] ${l.text}`).join("\n");
 
@@ -99,8 +100,9 @@ ${recentLogs}
   "start_battle": false,
   "battle_reason": "",
   "recruitable": null,
-  "faction_rep_delta": {},
-  "npc_rel_delta": {},
+  "rep_delta": 0,
+  "npc_relation": null,
+  "faction_rel": null,
   "lore_entry": null
 }`;
   };
@@ -108,7 +110,7 @@ ${recentLogs}
   // 2. РОЛЬ: ПРЕДБОЕВОЙ АНАЛИЗАТОР (temp 0.15)
   window.buildBattleAnalyzerPrompt = function(st, triggerReason) {
     const geoBlock = window.getGeoContextForAi ? window.getGeoContextForAi(st) : "";
-    const partyBlock = window.getPartyContextForAi ? window.getPartyContextForAi(st) : "";
+    const partyBlock = window.buildPartyPromptContext ? window.buildPartyPromptContext(st) : "";
     const recentLogs = (st.logs || []).slice(-6).map(l => `[День ${l.worldStamp?.day || st.day}] ${l.text}`).join("\n");
 
     return `Ты — тактический анализатор боёв. Твоя задача: составить состав врагов СТРОГО по логике локации, ареала и хронологии.
@@ -141,7 +143,7 @@ ${recentLogs}
       "immunities": [],
       "vulnerabilities": [],
       "onZeroHp": "dead",
-      "skills": [{ "name": "Удар", "rank": "F", "type": "physical", "cost": 0, "power": 1.15, "target": "enemy_front", "desc": "Атака" }],
+      "skills": [{ "id": "es1", "name": "Удар", "rank": "F", "type": "attack", "mpCost": 0, "cd": 1, "range": "melee", "desc": "Атака" }],
       "lootTable": { "gold": 8, "coreName": "Ядро зверя (F)", "coreChance": 0.45 }
     }
   ]
@@ -164,7 +166,7 @@ ${geoBlock}
 }`;
   };
 
-  // 4. РОЛЬ: АРХИТЕКТОР МИРА (temp 0.35) — БЕЗ ОГРАНИЧЕНИЙ НА СТАРТ И БЕЗ АВТОЛЕВЕЛИНГА
+  // 4. РОЛЬ: АРХИТЕКТОР МИРА (temp 0.45) — БЕЗ ОГРАНИЧЕНИЙ НА СТАРТ И БЕЗ АВТОЛЕВЕЛИНГА
   window.buildWorldArchitectPrompt = function(cfg) {
     const genreDesc = GENRE_LABELS[cfg.genre] || GENRE_LABELS.litrpg_classic;
     return `Ты — Архитектор Мира «Хроники Взора 2.0». Сотвори целостный стартовый мир по параметрам игрока.
@@ -242,12 +244,12 @@ ${geoBlock}
       "role": "Роль/класс",
       "level": 1,
       "row": "front",
-      "gambit": "balanced",
+      "gambit": "aggression",
       "appearance": "Внешность",
       "personality": "Характер",
       "stats": { "str": 10, "agi": 10, "vit": 10, "int": 10, "wis": 10, "per": 10 },
       "skills": [
-        { "name": "Навык", "rank": "F", "type": "physical", "cost": 0, "power": 1.2, "target": "enemy_front", "desc": "Описание" }
+        { "name": "Навык", "rank": "F", "type": "attack", "mpCost": 5, "cd": 1, "range": "melee", "desc": "Описание" }
       ],
       "inventory": ["Предмет 1"],
       "gold": 25
@@ -261,16 +263,17 @@ ${geoBlock}
 
   window.renderLoreSettingsUI = function(st) {
     window.ensureLoreState(st);
-    const box = document.getElementById("loreSettingsContainer");
+    const box = document.getElementById("loreSettingsConfig") || document.getElementById("loreSettingsContainer");
     if (!box) return;
-    const opts = Object.entries(GENRE_LABELS).map(([k, v]) =>
-      `<option value="${k}" ${st.loreConfig.genre === k ? "selected" : ""}>${v}</option>`
-    ).join("");
+    const opts = Object.entries(GENRE_LABELS)
+      .filter(([k]) => k !== "sandbox_free")
+      .map(([k, v]) => `<option value="${k}" ${st.loreConfig.genre === k ? "selected" : ""}>${v}</option>`)
+      .join("");
     box.innerHTML = `
-      <div style="background:#171512; border:1px solid #3d352a; border-radius:6px; padding:8px; margin-bottom:8px;">
+      <div style="background:#171512; border:1px solid #3d352a; border-radius:8px; padding:8px; margin-top:4px;">
         <div style="font-size:12px; color:#d4af37; font-weight:bold; margin-bottom:4px;">🌍 Правила и жанр текущего мира</div>
-        <select id="setWorldGenre" class="input-box" style="width:100%; margin-bottom:6px; font-size:12px;" onchange="state.loreConfig.genre=this.value;">${opts}</select>
-        <textarea id="setWorldLaws" class="input-box" style="width:100%; min-height:54px; font-size:12px;" placeholder="Глобальные законы мира..." onchange="state.loreConfig.worldLaws=this.value;">${st.loreConfig.worldLaws || ""}</textarea>
+        <select id="setWorldGenre" style="width:100%; margin-bottom:6px; font-size:12px;" onchange="state.loreConfig.genre=this.value;">${opts}</select>
+        <textarea id="setWorldLaws" rows="2" style="width:100%; font-size:12px;" placeholder="Глобальные законы мира..." onchange="state.loreConfig.worldLaws=this.value;">${st.loreConfig.worldLaws || ""}</textarea>
       </div>
     `;
   };
