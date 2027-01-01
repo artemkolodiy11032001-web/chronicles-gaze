@@ -108,7 +108,7 @@
     (state.party || []).forEach(m => {
       if ((m.statusEffects || []).includes("Погиб") || (m.statusEffects || []).includes("В плену")) return;
       m.hp = Math.min(m.maxHp, Math.max(1, m.hp + Math.round(m.maxHp * ratio)));
-      m.mp = Math.min(m.maxMp, Math.mp + Math.round(m.maxMp * ratio)));
+      m.mp = Math.min(m.maxMp, Math.mp + Math.round(m.maxMp * ratio));
       if (hours >= 8) m.statusEffects = (m.statusEffects || []).filter(e => e !== "Тяжёлое ранение");
     });
     window.addLogEntry(state, "system", hours >= 8 ? "🛏 Отряд разбил лагерь на ночлег (8 ч.): HP/MP и раны восстановлены." : "🔥 Короткий привал (2 ч.): силы частично восстановлены.");
