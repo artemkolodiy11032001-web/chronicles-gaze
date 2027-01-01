@@ -104,7 +104,7 @@
           },
           {
             id: "loc_lair_gob", name: "Пещеры Кривого Клыка", biome: "forest", kind: "lair",
-            x: CENTER - 170, y: CENTER + 30, minLv: 4, maxLv: 10, factionId: "f_goblin_k fang",
+            x: CENTER - 170, y: CENTER + 30, minLv: 4, maxLv: 10, factionId: "f_goblin_kfang",
             status: "Активное логово", garrisonLv: 10,
             objects: ["Замаскированный лаз", "Караульный грот", "Тронный зал вожака", "Склад награбленного"]
           },
@@ -164,7 +164,6 @@
     });
   };
 
-  // Фильтр «Горизонт видимости» для Рассказчика: текущая точка + активные ареалы + макс. 3 ближайших ориентира
   window.getGeoContextForAi = function(st) {
     window.ensureMapData(st);
     const wm = st.worldMap;
@@ -217,9 +216,10 @@
     const hud = document.createElement("div");
     hud.className = "map-hud";
     hud.innerHTML = `
-      <button class="map-pill active" id="fltWild">🐺 Дикие ареалы</button>
+      <button class="map-pill active" id="fltWild">🐺 Дикие</button>
       <button class="map-pill active" id="fltUnder">⛏ Подземье</button>
       <button class="map-pill" id="fltShadow">👁 Тень</button>
+      <button class="map-pill active" id="btnScoutRegion" style="border-color:var(--gold);">🧭 Разведать сектор</button>
     `;
     container.appendChild(hud);
 
@@ -232,6 +232,9 @@
     document.getElementById("fltWild").onclick = () => toggleFilter("wild", "fltWild");
     document.getElementById("fltUnder").onclick = () => toggleFilter("underground", "fltUnder");
     document.getElementById("fltShadow").onclick = () => toggleFilter("shadow", "fltShadow");
+    document.getElementById("btnScoutRegion").onclick = () => {
+      if (typeof window.generateMapRegion === "function") window.generateMapRegion();
+    };
 
     const ctrls = document.createElement("div");
     ctrls.className = "map-ctrls";
@@ -352,7 +355,7 @@
     else updateViewBox(svg);
 
     const wm = st.worldMap;
-    const showDetails = cam.size < 1100; // LOD: прячем мелкие детали при сильном отдалении
+    const showDetails = cam.size < 1100;
 
     const landSvg = wm.landmasses.map(lm => {
       const path = pointsToSmoothPath(lm.points);
