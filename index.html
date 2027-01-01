@@ -8,6 +8,14 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Хроники Взора 2.0</title>
+  <script>
+window.onerror = function(msg, url, line) {
+  setTimeout(function() {
+    var f = document.getElementById("storyFeed");
+    if (f) f.innerHTML += '<div style="color:#ff6b6b;padding:8px;border:1px solid red;margin:6px;font-size:12px;">ОШИБКА: ' + msg + ' (' + (url||'').split('/').pop() + ':' + line + ')</div>';
+  }, 300);
+};
+  </script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
